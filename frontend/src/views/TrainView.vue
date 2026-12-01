@@ -1,279 +1,632 @@
 <template>
-  <div class="page-head">
-    <span class="ph-bar"></span>
-    <h1>练习台 · 先思后看</h1>
-  </div>
-
-  <div v-if="loading" class="card">
-    <p class="muted">正在加载练习内容…</p>
-  </div>
-
-  <div v-else-if="error" class="card">
-    <p class="muted" style="color: #a32d2d; margin-bottom: 12px">{{ error }}</p>
-    <button class="btn ghost sm" @click="load">重试</button>
-  </div>
-
-  <template v-else>
-    <!-- 三种练法 -->
-    <div class="grid cols-3" style="margin-bottom: 26px">
-      <div class="card link" style="cursor: pointer" @click="start">
-        <span class="tile t1">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 6c-2-1.5-5-2-9-1v13c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Z" />
-            <path d="M12 6v13" />
-          </svg>
+  <div class="quiz">
+    <div class="page-head">
+      <span class="ph-bar"></span>
+      <h1>方证练习</h1>
+      <div class="ph-extra">
+        <span v-if="answeredCount" class="score-pill">
+          正确 {{ correctCount }}/{{ answeredCount }}
         </span>
-        <h3 style="margin: 8px 0 4px">按方证单元练习</h3>
-        <p class="muted">选经典与方证类，按单元出题，先思后看。</p>
+        <RouterLink class="chip clickable" to="/train/unit">按单元练 →</RouterLink>
+        <RouterLink class="chip clickable" to="/train/blindbox">案例盲盒 →</RouterLink>
+        <RouterLink class="chip clickable" to="/train/recite">背诵打卡 →</RouterLink>
       </div>
-      <RouterLink class="card link" to="/train/blindbox">
-        <span class="tile t2">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
-            <circle cx="9" cy="11" r="1.1" /><circle cx="15" cy="11" r="1.1" /><circle cx="12" cy="15" r="1.1" />
-          </svg>
-        </span>
-        <h3 style="margin: 8px 0 4px">案例盲盒</h3>
-        <p class="muted">随机抽一个医案，先答再看。</p>
-      </RouterLink>
-      <RouterLink class="card link" to="/train/recite">
-        <span class="tile t3">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 3h7l4 4v14H7V3Z" /><path d="M14 3v4h4" /><path d="M10 12h6" /><path d="M10 16h4" />
-          </svg>
-        </span>
-        <h3 style="margin: 8px 0 4px">背诵打卡</h3>
-        <p class="muted">条文默写 + 间隔重复。</p>
-      </RouterLink>
     </div>
 
-    <div class="grid cols-2">
-      <!-- 选择练习内容 -->
-      <section class="card">
-        <h3 style="margin-bottom: 12px">选择练习内容</h3>
-
-        <div class="pick">
-          <div class="muted">经典</div>
-          <div class="chips">
-            <span
-              v-for="b in books"
-              :key="b.id"
-              class="chip clickable"
-              :class="{ sel: b.id === bookId }"
-              @click="selectBook(b.id)"
-            >
-              {{ b.title }}
-            </span>
-          </div>
-        </div>
-
-        <div class="pick">
-          <div class="muted">方证类</div>
-          <div class="chips">
-            <span
-              v-for="n in nodes"
-              :key="n.id"
-              class="chip clickable"
-              :class="{ sel: n.id === nodeId }"
-              @click="nodeId = n.id"
-            >
-              {{ n.title }}
-              <em v-if="n.practiced" class="tick">已练</em>
-            </span>
-          </div>
-          <p v-if="!nodes.length" class="muted" style="font-size: 13px; margin-top: 6px">
-            该经典下还没有可练的方证单元。
-          </p>
-        </div>
-
-        <div class="pick">
-          <div class="muted">模式</div>
-          <div class="chips">
-            <span
-              v-for="m in modes"
-              :key="m"
-              class="chip clickable"
-              :class="{ sel: m === mode }"
-              @click="mode = m"
-            >
-              {{ m }}
-            </span>
-          </div>
-        </div>
-
+    <!-- 章节筛选 -->
+    <div class="filter-group">
+      <span class="filter-label">章节</span>
+      <div class="chips">
         <button
-          class="btn primary"
-          style="margin-top: 16px"
-          :disabled="!nodeId || starting"
-          @click="start"
-        >
-          {{ starting ? '正在出题…' : `开始练习（${currentNode?.formulaCount ?? 0} 题）` }}
-        </button>
-        <p v-if="startError" class="muted" style="color: #a32d2d; margin-top: 10px">
-          {{ startError }}
-        </p>
-      </section>
+          v-for="ch in chapterOptions"
+          :key="ch"
+          class="chip-btn"
+          :class="{ active: activeChapter === ch }"
+          @click="selectChapter(ch)"
+        >{{ ch }}</button>
+      </div>
+    </div>
 
-      <!-- 最近练习 -->
-      <section class="card">
-        <h3 style="margin-bottom: 12px">最近练习</h3>
+    <!-- 题型分类 -->
+    <div class="filter-group">
+      <span class="filter-label">题型</span>
+      <div class="chips">
+        <button
+          v-for="c in categoryOptions"
+          :key="c"
+          class="chip-btn small"
+          :class="{ active: activeCategory === c }"
+          @click="selectCategory(c)"
+        >{{ c }}</button>
+      </div>
+    </div>
 
-        <div v-if="recent.length" class="stagger" style="display: grid; gap: 10px">
-          <div v-for="r in recent" :key="r.sessionId" class="rowitem">
-            <span class="thumb">{{ r.score ?? '—' }}</span>
-            <div style="flex: 1">
-              <b>{{ r.nodeTitle }}</b>
-              <div class="muted">
-                {{ r.time }} · {{ r.mode }}
-                <template v-if="r.score !== null"> · 得分 {{ r.score }}</template>
-                <template v-if="r.durationSeconds > 0"> · 用时 {{ dur(r.durationSeconds) }}</template>
-                <template v-if="r.inWrongBook"> · 已加入错题本</template>
-              </div>
-            </div>
+    <template v-if="questions.length && !finished">
+      <div class="question-nav">
+        <button
+          v-for="(q, i) in questions"
+          :key="q.id"
+          class="qdot"
+          :class="{ cur: i === current, done: answers[q.id] !== undefined, right: answers[q.id] === q.answer }"
+          :title="`第 ${i + 1} 题`"
+          @click="current = i"
+        >{{ i + 1 }}</button>
+      </div>
+
+      <section class="card qcard">
+        <div class="qmeta">
+          <span class="qno">第 {{ current + 1 }} / {{ questions.length }} 题</span>
+          <span class="chip">{{ questions[current].chapter }}</span>
+          <span class="chip subtle">{{ questions[current].category }}</span>
+        </div>
+
+        <p class="qstem">{{ questions[current].stem }}</p>
+
+        <div class="options">
+          <button
+            v-for="(opt, i) in questions[current].options"
+            :key="opt"
+            class="option"
+            :class="optionClass(opt, questions[current])"
+            :disabled="answers[questions[current].id] !== undefined"
+            @click="choose(questions[current], opt)"
+          >
+            <span class="optkey">{{ 'ABCD'[i] }}</span>
+            <span class="opttext">{{ opt }}</span>
+            <span v-if="isRevealed(questions[current]) && opt === questions[current].answer" class="mark">✓</span>
+            <span v-else-if="isRevealed(questions[current]) && opt === answers[questions[current].id]" class="mark wrong">✕</span>
+          </button>
+        </div>
+
+        <!-- 答对答错都显示解析 -->
+        <div v-if="isRevealed(questions[current])" class="explain-box" :class="isCorrect(questions[current]) ? 'right' : 'wrongbox'">
+          <div class="explain-head">
+            <span class="verdict">{{ isCorrect(questions[current]) ? '✓ 回答正确' : '✕ 回答错误' }}</span>
+            <span>正确答案：<b>{{ questions[current].answer }}</b></span>
+            <span v-if="!isCorrect(questions[current])">你选了：{{ answers[questions[current].id] }}</span>
+          </div>
+          <div class="explain-body">
+            <span class="explain-tag">解析</span>
+            <span>{{ questions[current].explain }}</span>
           </div>
         </div>
-
-        <div v-else class="muted" style="font-size: 13.5px">
-          还没有练习记录。选一个单元，做第一道题。
-        </div>
-
-        <RouterLink class="btn ghost sm" style="margin-top: 12px" to="/me/profile">
-          查看学习档案 →
-        </RouterLink>
       </section>
+
+      <div class="qactions">
+        <button class="btn ghost" :disabled="current === 0" @click="current--">上一题</button>
+        <button class="btn ghost" :disabled="current >= questions.length - 1" @click="current++">下一题</button>
+        <button class="btn primary" :disabled="answeredCount < questions.length" @click="submit">交卷汇总</button>
+        <button class="btn ghost" @click="reset">重新练习</button>
+      </div>
+    </template>
+
+    <!-- 汇总页 -->
+    <template v-else-if="finished">
+      <section class="card summary">
+        <div class="sum-head">
+          <h2>练习汇总</h2>
+          <p class="muted">{{ activeChapter }} · {{ activeCategory }} · 共 {{ questions.length }} 题</p>
+        </div>
+        <div class="sum-score">
+          <div class="ring" :style="{ '--pct': correctPct + '%' }">
+            <div class="ring-in"><b>{{ correctPct }}%</b><span>正确率</span></div>
+          </div>
+          <div class="sum-stats">
+            <div><b>{{ correctCount }}</b><span>答对</span></div>
+            <div><b>{{ questions.length - correctCount }}</b><span>答错</span></div>
+            <div><b>{{ questions.length }}</b><span>总题数</span></div>
+          </div>
+        </div>
+        <div class="sum-list">
+          <div v-for="(q, i) in questions" :key="q.id" class="sum-item" :class="answers[q.id] === q.answer ? 'ok' : 'bad'">
+            <div class="sum-item-head">
+              <span class="sum-no">{{ i + 1 }}</span>
+              <span class="sum-badge">{{ answers[q.id] === q.answer ? '正确' : '错误' }}</span>
+              <span class="sum-stem">{{ q.stem }}</span>
+            </div>
+            <div class="sum-detail">
+              正确答案：<b>{{ q.answer }}</b><span v-if="answers[q.id] !== q.answer"> · 你选了：{{ answers[q.id] }}</span>
+            </div>
+            <div class="sum-explain"><span class="explain-tag">解析</span>{{ q.explain }}</div>
+          </div>
+        </div>
+        <div class="qactions center">
+          <button class="btn primary" @click="reset">再练一组</button>
+          <button class="btn ghost" @click="finished = false">返回查看题目</button>
+        </div>
+      </section>
+    </template>
+
+    <div v-else class="card">
+      <p class="muted">该筛选下暂无题目，试试切换章节或题型。</p>
     </div>
-  </template>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { getTrainOptions, startSession, type TrainOptions } from '@/api/train'
+import { computed, onMounted, reactive, ref } from 'vue'
+import bank from '@/data/quizbank.json'
 
-const router = useRouter()
-
-const data = ref<TrainOptions | null>(null)
-const loading = ref(true)
-const error = ref('')
-
-const bookId = ref('')
-const nodeId = ref('')
-const mode = ref('先思后看')
-
-const starting = ref(false)
-const startError = ref('')
-
-const books = computed(() => data.value?.books ?? [])
-const modes = computed(() => data.value?.modes ?? ['先思后看'])
-const recent = computed(() => data.value?.recent ?? [])
-
-/** 当前选中经典下的可练单元 */
-const nodes = computed(() => books.value.find((b) => b.id === bookId.value)?.nodes ?? [])
-const currentNode = computed(() => nodes.value.find((n) => n.id === nodeId.value))
-
-function selectBook(id: string) {
-  bookId.value = id
-  nodeId.value = books.value.find((b) => b.id === id)?.nodes[0]?.id ?? ''
+interface Question {
+  id: string
+  category: string
+  chapter: string
+  stem: string
+  answer: string
+  options: string[]
+  explain: string
 }
 
-function dur(seconds: number) {
-  if (!seconds) return '0″'
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return m > 0 ? `${m}′${String(s).padStart(2, '0')}″` : `${s}″`
-}
+// 题库随包打进前端（58 题，约 30KB）：不依赖接口，断网也能练
+const allQuestions: Question[] = (bank.questions as Omit<Question, 'id'>[]).map((q, i) => ({
+  ...q,
+  id: `q_${i}`
+}))
 
-async function load() {
-  loading.value = true
-  error.value = ''
-  try {
-    const res = await getTrainOptions()
-    data.value = res
-    mode.value = res.modes?.[0] ?? '先思后看'
-    if (res.books?.length) {
-      selectBook(res.books[0].id)
-    }
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '加载失败，请稍后重试'
-  } finally {
-    loading.value = false
+const chapterOptions = ['全部章节', '伤寒论', '温病学', '金匮要略']
+const categoryOptions = ['全部题型', '辨证选方', '条文选方', '典籍归属', '方药对应']
+
+const activeChapter = ref('全部章节')
+const activeCategory = ref('全部题型')
+const questions = ref<Question[]>([])
+const current = ref(0)
+const answers = reactive<Record<string, string>>({})
+const finished = ref(false)
+
+const answeredCount = computed(() => questions.value.filter((q) => answers[q.id] !== undefined).length)
+const correctCount = computed(() => questions.value.filter((q) => answers[q.id] === q.answer).length)
+const correctPct = computed(() =>
+  questions.value.length ? Math.round((correctCount.value / questions.value.length) * 100) : 0
+)
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
   }
+  return a
 }
 
-async function start() {
-  if (!nodeId.value || starting.value) return
-  starting.value = true
-  startError.value = ''
-  try {
-    const q = await startSession(nodeId.value, mode.value)
-    // 题面交给答题页；刷新后仍可读（sessionStorage），避免重复开会话
-    sessionStorage.setItem('hm_question', JSON.stringify(q))
-    router.push(`/train/session/${q.sessionId}`)
-  } catch (e) {
-    startError.value = e instanceof Error ? e.message : '出题失败，请换个单元试试'
-  } finally {
-    starting.value = false
-  }
+function load() {
+  finished.value = false
+  let pool = allQuestions
+  if (activeChapter.value !== '全部章节') pool = pool.filter((q) => q.chapter === activeChapter.value)
+  if (activeCategory.value !== '全部题型') pool = pool.filter((q) => q.category === activeCategory.value)
+  questions.value = shuffle(pool).slice(0, 12)
+  current.value = 0
+  for (const k of Object.keys(answers)) delete answers[k]
+}
+
+function selectChapter(ch: string) {
+  activeChapter.value = ch
+  load()
+}
+function selectCategory(c: string) {
+  activeCategory.value = c
+  load()
+}
+function reset() {
+  load()
+}
+
+function isRevealed(q: Question) {
+  return answers[q.id] !== undefined
+}
+function isCorrect(q: Question) {
+  return answers[q.id] === q.answer
+}
+function optionClass(opt: string, q: Question) {
+  const chosen = answers[q.id]
+  if (chosen === undefined) return ''
+  if (opt === q.answer) return 'correct'
+  if (opt === chosen) return 'wrong'
+  return ''
+}
+function choose(q: Question, opt: string) {
+  if (answers[q.id] !== undefined) return
+  answers[q.id] = opt
+}
+function submit() {
+  if (answeredCount.value < questions.value.length) return
+  finished.value = true
 }
 
 onMounted(load)
 </script>
 
 <style scoped>
-.pick {
-  margin-bottom: 14px;
+.quiz {
+  max-width: 920px;
+  margin: 0 auto;
 }
 
-.pick .muted {
-  margin-bottom: 6px;
+.score-pill {
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--primary-deep);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
 }
 
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.filter-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-2);
+  min-width: 34px;
+}
 .chips {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
 }
-
-.chip.clickable {
-  cursor: pointer;
+.chip-btn {
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: 0.18s var(--ease);
+}
+.chip-btn.small {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.chip-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.85);
+}
+.chip-btn.active {
+  color: #fff;
+  border-color: transparent;
+  background: linear-gradient(135deg, #3aa0ff, #0a6fe8);
+  box-shadow: 0 8px 20px rgba(10, 111, 232, 0.3);
 }
 
-.chip .tick {
-  font-style: normal;
-  font-size: 10px;
-  margin-left: 4px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--primary-soft);
+.question-nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 20px 0 18px;
+}
+.qdot {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  color: var(--text-2);
+  transition: 0.15s;
+}
+.qdot.done {
+  background: rgba(10, 132, 255, 0.16);
   color: var(--primary-deep);
 }
-
-@media (max-width: 900px) {
-  .grid.cols-2,
-  .grid.cols-3 {
-    grid-template-columns: 1fr;
-  }
+.qdot.right {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
 }
-/* 三种练法的图标：和首页门户同一套圆角渐变块，替代原来的 emoji */
-.tile {
-  width: 48px;
-  height: 48px;
+.qdot.cur {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.qcard {
+  padding: 30px;
+}
+.qmeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.qno {
+  font-weight: 700;
+  color: var(--primary-deep);
+  margin-right: 4px;
+}
+.qstem {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.7;
+  margin-bottom: 24px;
+  color: var(--text);
+}
+
+.options {
+  display: grid;
+  gap: 12px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 15px 18px;
   border-radius: 14px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  font-size: 15px;
+  color: var(--text);
+  cursor: pointer;
+  transition: 0.16s var(--ease);
+}
+.option:hover:not(:disabled) {
+  transform: translateX(4px);
+  border-color: var(--primary);
+  background: rgba(255, 255, 255, 0.88);
+}
+.option:disabled {
+  cursor: default;
+}
+.optkey {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
-  margin-bottom: 10px;
-  box-shadow: 0 8px 18px rgba(10, 110, 220, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  font-weight: 800;
+  background: rgba(10, 132, 255, 0.12);
+  color: var(--primary-deep);
 }
-.tile svg {
+.opttext {
+  flex: 1;
+}
+.mark {
+  font-weight: 800;
+  color: #1e8e3e;
+}
+.mark.wrong {
+  color: var(--error);
+}
+.option.correct {
+  background: rgba(52, 199, 89, 0.16);
+  border-color: rgba(52, 199, 89, 0.55);
+}
+.option.correct .optkey {
+  background: #34c759;
+  color: #fff;
+}
+.option.wrong {
+  background: rgba(255, 69, 58, 0.13);
+  border-color: rgba(255, 69, 58, 0.5);
+}
+.option.wrong .optkey {
+  background: var(--error);
+  color: #fff;
+}
+
+.explain-box {
+  margin-top: 22px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+}
+.explain-box.right {
+  background: rgba(52, 199, 89, 0.1);
+}
+.explain-box.wrongbox {
+  background: rgba(255, 69, 58, 0.08);
+}
+.explain-head {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+.explain-head .verdict {
+  font-weight: 800;
+}
+.explain-box.right .verdict {
+  color: #1e8e3e;
+}
+.explain-box.wrongbox .verdict {
+  color: var(--error);
+}
+.explain-head b {
+  color: var(--primary-deep);
+}
+.explain-body {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text);
+}
+.explain-tag {
+  flex: none;
+  padding: 1px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary-deep);
+  background: rgba(10, 132, 255, 0.14);
+}
+
+.qactions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.qactions.center {
+  justify-content: center;
+}
+
+/* 汇总 */
+.summary {
+  padding: 32px;
+}
+.sum-head {
+  text-align: center;
+  margin-bottom: 24px;
+}
+.sum-head h2 {
+  font-size: 24px;
+  color: var(--primary-deep);
+  margin-bottom: 4px;
+}
+.sum-head p {
+  margin: 0;
+}
+.sum-score {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 48px;
+  flex-wrap: wrap;
+  margin-bottom: 28px;
+}
+.ring {
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: conic-gradient(var(--primary) var(--pct), rgba(10, 132, 255, 0.12) 0);
+}
+.ring-in {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+.ring-in b {
+  font-size: 34px;
+  color: var(--primary-deep);
+}
+.ring-in span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.sum-stats {
+  display: flex;
+  gap: 32px;
+}
+.sum-stats div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sum-stats b {
+  font-size: 28px;
+  color: var(--primary-deep);
+}
+.sum-stats span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.sum-list {
+  display: grid;
+  gap: 12px;
+}
+.sum-item {
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.66);
+}
+.sum-item.ok {
+  border-left: 4px solid #34c759;
+}
+.sum-item.bad {
+  border-left: 4px solid var(--error);
+}
+.sum-item-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+}
+.sum-no {
+  flex: none;
   width: 24px;
   height: 24px;
-  fill: none;
-  stroke: #fff;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(10, 132, 255, 0.12);
+  color: var(--primary-deep);
 }
-.t1 { background: linear-gradient(135deg, #4fa8ff, #0a6fe8); }
-.t2 { background: linear-gradient(135deg, #ff7e9d, #d63b63); }
-.t3 { background: linear-gradient(135deg, #ffb340, #ff7a00); }
+.sum-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.sum-item.ok .sum-badge {
+  background: rgba(52, 199, 89, 0.16);
+  color: #1e8e3e;
+}
+.sum-item.bad .sum-badge {
+  background: rgba(255, 69, 58, 0.14);
+  color: var(--error);
+}
+.sum-stem {
+  flex: 1;
+  font-weight: 600;
+}
+.sum-detail {
+  margin: 8px 0 0 34px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.sum-detail b {
+  color: var(--primary-deep);
+}
+.sum-explain {
+  margin: 6px 0 0 34px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+@media (max-width: 620px) {
+  .qcard,
+  .summary {
+    padding: 18px;
+  }
+  .qstem {
+    font-size: 16px;
+  }
+  .sum-score {
+    gap: 24px;
+  }
+  .sum-stats {
+    gap: 18px;
+  }
+}
 </style>

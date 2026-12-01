@@ -119,7 +119,14 @@ const routes: RouteRecordRaw[] = [
     path: '/train',
     name: 'train',
     component: () => import('@/views/TrainView.vue'),
-    meta: { title: '练习台', owner: '域2', proto: 'train.html' }
+    meta: { title: '方证练习', owner: '域2', proto: 'train.html' }
+  },
+  {
+    // 按方证单元出题：走服务端会话，答完可进错题本，与首页练习同一套数据
+    path: '/train/unit',
+    name: 'train-unit',
+    component: () => import('@/views/TrainUnitView.vue'),
+    meta: { title: '按单元练习', owner: '域2', proto: 'train.html' }
   },
   {
     path: '/train/session/:sessionId',

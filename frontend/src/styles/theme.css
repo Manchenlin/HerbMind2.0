@@ -126,6 +126,9 @@ body.leaving{opacity:0;transform:translateY(-8px)}
 .btn.accent:hover{filter:brightness(.95);transform:translateY(-1px)}
 .btn.sm{padding:6px 12px;font-size:13px}
 .btn:active{transform:scale(.98)}
+/* 不可点的按钮要看得出来：否则「交卷汇总」在没答完时看着像能点 */
+.btn:disabled,.btn[disabled]{opacity:.45;cursor:not-allowed;box-shadow:none}
+.btn:disabled:hover,.btn[disabled]:hover{transform:none;filter:none}
 
 /* ---------- Chip / Badge ---------- */
 .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12.5px;

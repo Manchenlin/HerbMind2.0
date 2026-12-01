@@ -100,7 +100,7 @@ const modules: Array<{
     desc: '可视化方剂与药味的关联关系' },
   { name: '练习', to: '/train', step: '05 练', color: 'linear-gradient(135deg,#FFB340,#FF7A00)',
     paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 7v5l3.5 2'],
-    desc: '按章节做题，附解析与错题汇总' },
+    desc: '按章节与题型做题，作答即出解析' },
   { name: '问答', to: '/ask', step: '06 问', color: 'linear-gradient(135deg,#7D7AFF,#5E5CE6)',
     paths: ['M4 5h16v11H9l-5 4V5Z', 'M8 9h8', 'M8 12h5'],
     desc: '用自然语言提问，答案附典籍出处' },
