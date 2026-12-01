@@ -46,7 +46,12 @@ async function check() {
   checking.value = true
   try {
     // /api/agent/health 免鉴权；/api/biz/home 走网关+BFF。任一能应答就算后端在。
-    const [a, b] = await Promise.all([ping('/api/agent/health'), ping('/api/biz/home', true)])
+    // 没登录时别去打 /api/biz/home：必然 401，控制台会多一条无意义的红字。
+    const token = localStorage.getItem('token')
+    const [a, b] = await Promise.all([
+      ping('/api/agent/health'),
+      token ? ping('/api/biz/home', true) : Promise.resolve(false)
+    ])
     down.value = !a && !b
   } finally {
     checking.value = false
