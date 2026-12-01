@@ -73,27 +73,37 @@ body.leaving{opacity:0;transform:translateY(-8px)}
 .crumb{font-size:12.5px;color:var(--text-3);margin-bottom:14px;letter-spacing:.2px}
 .crumb a:hover{color:var(--primary)}
 
-/* ---------- 页头：书脊式色条 + 衬线标题 + 渐隐收口线，不放说明小字 ---------- */
-.page-head{position:relative;display:flex;align-items:center;gap:15px;
-  margin:2px 0 30px;padding-bottom:20px;flex-wrap:wrap}
-/* 收口线：从左端主色渐隐到透明，页头不再“飘”在内容上方 */
-.page-head::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;pointer-events:none;
-  background:linear-gradient(90deg,rgba(10,132,255,.40) 0%,rgba(10,132,255,.13) 42%,rgba(10,132,255,0) 88%)}
-/* 色条：上浅下深的书脊渐变，高度跟随标题，外圈一道白光把色条从背景里托起来 */
-.page-head .ph-bar{width:4px;height:clamp(28px,2.9vw,36px);border-radius:999px;flex:none;
+/* ---------- 页头：横幅面板（主色渐变 + 年轮环 + 书脊色条 + 衬线标题） ---------- */
+.page-head{position:relative;display:flex;align-items:center;gap:18px;
+  margin:0 0 26px;padding:22px 26px;border-radius:22px;overflow:hidden;flex-wrap:wrap;
+  background:
+    linear-gradient(102deg,rgba(10,132,255,.26) 0%,rgba(10,132,255,.11) 38%,rgba(255,255,255,.86) 68%,#fff 100%);
+  border:1px solid rgba(255,255,255,.95);
+  box-shadow:0 16px 38px rgba(6,42,90,.14),inset 0 1px 0 rgba(255,255,255,.98);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+/* 底部主色描边：只走左侧一段再淡出，像给卡片压了一道底 */
+.page-head::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,rgba(10,132,255,.80) 0%,rgba(10,132,255,.30) 26%,rgba(10,132,255,0) 62%)}
+/* 色条：上浅下深的书脊渐变，外圈一道白光把它从浅底里托起来 */
+.page-head .ph-bar{width:5px;height:clamp(32px,3.2vw,42px);border-radius:999px;flex:none;
   background:linear-gradient(180deg,#63B2FF 0%,var(--primary) 44%,var(--primary-deep) 100%);
-  box-shadow:0 0 0 1px rgba(255,255,255,.55),0 4px 12px rgba(10,132,255,.30)}
-.page-head h1{font-size:clamp(28px,2.9vw,36px);line-height:1.16;font-weight:700;
-  letter-spacing:.14em;margin:0;color:#0B2545;
-  -webkit-text-stroke:.25px currentColor;text-shadow:0 1px 0 rgba(255,255,255,.6)}
+  box-shadow:0 0 0 1px rgba(255,255,255,.6),0 5px 14px rgba(10,132,255,.35)}
+.page-head h1{font-size:clamp(30px,3.1vw,38px);line-height:1.16;font-weight:700;
+  letter-spacing:.14em;margin:0;color:#0A2343;
+  -webkit-text-stroke:.25px currentColor;text-shadow:0 1px 0 rgba(255,255,255,.75)}
 /* 标题里如果挂了胶囊/小标，别跟着拉字距 */
 .page-head h1 .chip{letter-spacing:0;margin-left:8px;vertical-align:middle}
 .page-head .ph-extra{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 胶囊在面板里要有实体感，否则白底叠白底会糊 */
+.page-head .ph-extra .chip{background:rgba(255,255,255,.85)!important;border-color:rgba(10,132,255,.20)!important;
+  color:var(--text-2)!important;box-shadow:0 2px 8px rgba(6,42,90,.06)}
+.page-head .ph-extra .chip.primary{color:var(--primary-deep)!important;border-color:rgba(10,132,255,.32)!important}
+.page-head .ph-extra .chip.gold{background:rgba(255,248,235,.94)!important;color:#8A6D3B!important;border-color:rgba(232,217,181,.95)!important}
 @media(max-width:760px){
-  .page-head{gap:12px;margin:0 0 20px;padding-bottom:15px}
-  .page-head .ph-bar{width:3px;height:24px}
-  .page-head h1{font-size:25px;letter-spacing:.1em}
-  .page-head .ph-extra{margin-left:0;width:100%}
+  .page-head{gap:13px;margin:0 0 18px;padding:17px 16px 17px 18px;border-radius:18px}
+  .page-head .ph-bar{width:4px;height:24px}
+  .page-head h1{font-size:24px;letter-spacing:.1em}
+  .page-head .ph-extra{margin-left:0;width:100%;margin-top:2px}
 }
 .grid{display:grid;gap:18px}
 .cols-2{grid-template-columns:repeat(2,1fr)}
