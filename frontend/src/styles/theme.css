@@ -73,16 +73,26 @@ body.leaving{opacity:0;transform:translateY(-8px)}
 .crumb{font-size:12.5px;color:var(--text-3);margin-bottom:14px;letter-spacing:.2px}
 .crumb a:hover{color:var(--primary)}
 
-/* ---------- 页头：一条细竖线 + 标题，不放说明小字 ---------- */
-.page-head{display:flex;align-items:center;gap:14px;margin:2px 0 24px;flex-wrap:wrap}
-.page-head .ph-bar{width:4px;height:30px;border-radius:2px;flex:none;
-  background:linear-gradient(180deg,var(--primary),var(--primary-deep))}
-.page-head h1{font-size:clamp(24px,2.4vw,30px);line-height:1.2;font-weight:700;letter-spacing:2px;margin:0}
+/* ---------- 页头：书脊式色条 + 衬线标题 + 渐隐收口线，不放说明小字 ---------- */
+.page-head{position:relative;display:flex;align-items:center;gap:15px;
+  margin:2px 0 30px;padding-bottom:20px;flex-wrap:wrap}
+/* 收口线：从左端主色渐隐到透明，页头不再“飘”在内容上方 */
+.page-head::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,rgba(10,132,255,.40) 0%,rgba(10,132,255,.13) 42%,rgba(10,132,255,0) 88%)}
+/* 色条：上浅下深的书脊渐变，高度跟随标题，外圈一道白光把色条从背景里托起来 */
+.page-head .ph-bar{width:4px;height:clamp(28px,2.9vw,36px);border-radius:999px;flex:none;
+  background:linear-gradient(180deg,#63B2FF 0%,var(--primary) 44%,var(--primary-deep) 100%);
+  box-shadow:0 0 0 1px rgba(255,255,255,.55),0 4px 12px rgba(10,132,255,.30)}
+.page-head h1{font-size:clamp(28px,2.9vw,36px);line-height:1.16;font-weight:700;
+  letter-spacing:.14em;margin:0;color:#0B2545;
+  -webkit-text-stroke:.25px currentColor;text-shadow:0 1px 0 rgba(255,255,255,.6)}
+/* 标题里如果挂了胶囊/小标，别跟着拉字距 */
+.page-head h1 .chip{letter-spacing:0;margin-left:8px;vertical-align:middle}
 .page-head .ph-extra{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 @media(max-width:760px){
-  .page-head{gap:10px;margin:0 0 16px}
+  .page-head{gap:12px;margin:0 0 20px;padding-bottom:15px}
   .page-head .ph-bar{width:3px;height:24px}
-  .page-head h1{font-size:22px;letter-spacing:1.5px}
+  .page-head h1{font-size:25px;letter-spacing:.1em}
   .page-head .ph-extra{margin-left:0;width:100%}
 }
 .grid{display:grid;gap:18px}
