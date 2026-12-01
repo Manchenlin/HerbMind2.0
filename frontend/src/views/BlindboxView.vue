@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/train">练习</RouterLink> / 案例盲盒
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>案例盲盒</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">案例盲盒 🎲</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    随机抽取一个医案，先辨证处方，再揭晓原著。像开盲盒一样学方证。
-  </p>
 
   <div class="grid" style="grid-template-columns: 1fr 300px">
     <section class="card" style="min-height: 320px">

@@ -53,3 +53,5 @@ tmp-*.err
 
 .vite/
 .playwright-cli/
+# 本地截图产物（视觉走查用，不入库）
+mobile-view/

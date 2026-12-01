@@ -1,9 +1,8 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / 练习</div>
-  <h1 class="serif" style="margin-bottom: 6px">练习台 · 先思后看</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    看案例先辨证处方，提交后逐条评分，再与原著对照。
-  </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>练习台 · 先思后看</h1>
+  </div>
 
   <div v-if="loading" class="card">
     <p class="muted">正在加载练习内容…</p>
@@ -18,19 +17,33 @@
     <!-- 三种练法 -->
     <div class="grid cols-3" style="margin-bottom: 26px">
       <div class="card link" style="cursor: pointer" @click="start">
-        <div style="font-size: 26px">📖</div>
+        <span class="tile t1">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 6c-2-1.5-5-2-9-1v13c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Z" />
+            <path d="M12 6v13" />
+          </svg>
+        </span>
         <h3 style="margin: 8px 0 4px">按方证单元练习</h3>
         <p class="muted">选经典与方证类，按单元出题，先思后看。</p>
       </div>
       <RouterLink class="card link" to="/train/blindbox">
-        <div style="font-size: 26px">🎲</div>
+        <span class="tile t2">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
+            <circle cx="9" cy="11" r="1.1" /><circle cx="15" cy="11" r="1.1" /><circle cx="12" cy="15" r="1.1" />
+          </svg>
+        </span>
         <h3 style="margin: 8px 0 4px">案例盲盒</h3>
         <p class="muted">随机抽一个医案，先答再看。</p>
       </RouterLink>
       <RouterLink class="card link" to="/train/recite">
-        <div style="font-size: 26px">📝</div>
+        <span class="tile t3">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M7 3h7l4 4v14H7V3Z" /><path d="M14 3v4h4" /><path d="M10 12h6" /><path d="M10 16h4" />
+          </svg>
+        </span>
         <h3 style="margin: 8px 0 4px">背诵打卡</h3>
-        <p class="muted">条文默写 + 间隔重复（SRS）。</p>
+        <p class="muted">条文默写 + 间隔重复。</p>
       </RouterLink>
     </div>
 
@@ -241,4 +254,26 @@ onMounted(load)
     grid-template-columns: 1fr;
   }
 }
+/* 三种练法的图标：和首页门户同一套圆角渐变块，替代原来的 emoji */
+.tile {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 10px;
+  box-shadow: 0 8px 18px rgba(10, 110, 220, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+.tile svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.t1 { background: linear-gradient(135deg, #4fa8ff, #0a6fe8); }
+.t2 { background: linear-gradient(135deg, #ff7e9d, #d63b63); }
+.t3 { background: linear-gradient(135deg, #ffb340, #ff7a00); }
 </style>

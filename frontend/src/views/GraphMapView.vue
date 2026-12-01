@@ -1,18 +1,12 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/graph">图谱</RouterLink> / 相似度地图
-  </div>
 
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:12px">
-    <div>
-      <h1 class="serif" style="font-size:24px">方证相似度地图</h1>
-      <p class="muted" style="margin-top:4px">
-        全部方剂按<b>药味组成重合度</b>（Jaccard）降维投影到 2D：距离越近，共用药味越多。
-        当前 {{ points.length }} 首方 · {{ groups.length }} 个分组
-        <span v-if="data?.truncated">（已达上限，仅显示前 {{ points.length }} 首）</span>
-      </p>
-    </div>
-    <div style="display:flex;gap:8px;align-items:center">
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">方证相似度地图</h1>
+    <div class="ph-extra">
+      <span class="chip">
+        {{ points.length }} 首方 · {{ groups.length }} 组<template v-if="data?.truncated"> · 已达上限</template>
+      </span>
       <select v-model.number="limit" class="input" style="width:110px" @change="load">
         <option :value="60">60 首</option>
         <option :value="150">150 首</option>

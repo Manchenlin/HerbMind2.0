@@ -1,13 +1,9 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/admin">治理后台</RouterLink> / OCR 疑点
-  </div>
 
-  <h1 class="serif" style="margin-bottom:6px">OCR 疑点</h1>
-  <p class="muted" style="margin-bottom:16px">
-    异体字 / 剂量未结构化 / 方名缩写 / 案例粘连四类。共 {{ issues.length }} 条，待处理 {{ openIssueCount }} 条。
-    <b>示意数据</b>：<span class="mono">svc-governance</span> 未建，标记处理不会写库。
-  </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>OCR 疑点</h1>
+  </div>
 
   <AdminTabs />
 
@@ -45,8 +41,7 @@
   </section>
 
   <p class="muted" style="margin-top:12px">
-    真实实现要落到 <span class="mono">content_review / issue</span> 两张表（见 06 数据库设计），
-    并由 <span class="mono">svc-governance</span> 提供 <span class="mono">/internal/governance/**</span>。
+    该模块尚未接入真实数据，以上为示意内容。
   </p>
 </template>
 

@@ -1,8 +1,4 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/search">检索</RouterLink> / 结果
-  </div>
 
   <div class="card" style="margin-bottom:18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     <input
@@ -60,7 +56,7 @@
         <h3>检索失败</h3>
         <p class="muted" style="margin-top:6px">{{ error }}</p>
         <p class="muted" style="margin-top:10px">
-          请确认 svc-search :8083 与 BFF :8090 已启动。未配置 embedding 服务时仍可做全文/词项召回。
+          服务暂时不可用，请稍后重试。
         </p>
       </div>
 

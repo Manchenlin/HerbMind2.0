@@ -1,10 +1,4 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/library">典籍</RouterLink> /
-    <template v-if="q?.bookTitle">{{ q.bookTitle }} / </template>
-    条文
-  </div>
 
   <div v-if="loading" class="card"><p class="muted">加载中…</p></div>
 

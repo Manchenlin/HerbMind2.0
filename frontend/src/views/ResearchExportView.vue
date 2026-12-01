@@ -1,20 +1,11 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/research">科研</RouterLink> /
-    数据导出
-  </div>
 
-  <div
-    style="display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:18px"
-  >
-    <div>
-      <h1 class="serif" style="font-size:26px">数据导出</h1>
-      <p class="muted" style="margin-top:4px">
-        按需导出 CSV/JSON；研究包附带 seed 与数据指纹，保证可复现。
-      </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">数据导出</h1>
+    <div class="ph-extra">
+      <RouterLink class="chip clickable" to="/research">← 返回科研工作台</RouterLink>
     </div>
-    <RouterLink class="chip clickable" to="/research">← 返回科研工作台</RouterLink>
   </div>
 
   <div class="grid cols-2">

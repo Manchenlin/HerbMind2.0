@@ -1,14 +1,9 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/shelf">书架</RouterLink> /
-    导入语料
-  </div>
 
-  <h1 class="serif" style="margin-bottom:6px">导入语料</h1>
-  <p class="muted" style="margin-bottom:18px">
-    把你自己的书籍 / 资料接入平台（UGC）。提交后进入治理审核，通过即可检索、问答、练习、建图。
-  </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>导入语料</h1>
+  </div>
 
   <div class="steps">
     <div v-for="(s, i) in steps" :key="s" class="st" :class="{ on: submitted || i < 2 }">
@@ -120,7 +115,7 @@
 
         <div v-if="error" style="margin-bottom:14px">
           <p class="muted" style="color:#A32D2D"><span class="badge err">提交失败</span> {{ error }}</p>
-          <p class="muted" style="margin-top:4px">若为网络错误，请确认后端已启动（BFF :8090 / svc-catalog :8082）。</p>
+          <p class="muted" style="margin-top:4px">若为网络问题，请稍后重试。</p>
         </div>
 
         <div style="display:flex;gap:10px;flex-wrap:wrap">

@@ -1,20 +1,16 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/graph">图谱</RouterLink> / 方心子图
-  </div>
 
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px">
-    <div>
-      <h1 class="serif" style="font-size:24px">
-        {{ data?.center.name ?? '查询中…' }}
-        <span class="chip primary" style="font-size:12px;vertical-align:middle">方心子图</span>
-      </h1>
-      <p class="muted" style="margin-top:4px">
-        以本方为中心：药味 {{ data?.herbs.length ?? 0 }} 味 · 组成相近的方 {{ data?.relatedFormulas.length ?? 0 }} 首
-        <span v-if="data?.center.alias"> · 别名「{{ data.center.alias }}」</span>
-      </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">{{ data?.center.name ?? '查询中…' }}</h1>
+    <div class="ph-extra">
+      <span class="chip primary">方心子图</span>
+      <span class="chip">
+        药味 {{ data?.herbs.length ?? 0 }} 味 · 相近方 {{ data?.relatedFormulas.length ?? 0 }} 首
+        <template v-if="data?.center.alias"> · 别名「{{ data.center.alias }}」</template>
+      </span>
+      <RouterLink class="chip clickable" to="/graph">← 返回图谱</RouterLink>
     </div>
-    <RouterLink class="chip clickable" to="/graph">← 返回图谱</RouterLink>
   </div>
 
   <div v-if="loading" class="card muted" style="padding:16px;margin-bottom:12px">正在加载方剂「{{ route.params.id }}」…</div>
@@ -40,8 +36,7 @@
         <GraphCanvas :nodes="graph.nodes" :edges="graph.edges" :active-id="selectedId" @select="openNode" />
       </div>
       <p class="muted" style="margin-top:10px">
-        数据来源：<span class="mono">svc-graph /internal/graph/formula/{id}</span>
-        （中心方与药味顺序取自 PG，图为 Neo4j 组成关系）。
+        点击节点可继续展开；中心的药味顺序与典籍一致。
       </p>
     </div>
 

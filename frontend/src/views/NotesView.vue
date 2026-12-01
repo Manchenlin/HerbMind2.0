@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/me">我的</RouterLink> / 我的笔记
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>我的笔记</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">我的笔记</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    笔记挂在具体的内容对象上（方剂 / 医案 / 条文），点标签可以回到原文。
-  </p>
 
   <div v-if="loading" class="card"><p class="muted">正在加载笔记…</p></div>
   <div v-else-if="error" class="card">

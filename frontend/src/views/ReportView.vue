@@ -1,7 +1,4 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/train">练习</RouterLink> / 评分报告
-  </div>
 
   <div v-if="loading" class="card"><p class="muted">正在加载报告…</p></div>
   <div v-else-if="error" class="card">

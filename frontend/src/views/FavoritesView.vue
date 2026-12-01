@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/me">我的</RouterLink> / 收藏夹
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>收藏夹</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">收藏夹</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    方剂、医案、条文都能收藏；打开条目即可跳到对应内容页。
-  </p>
 
   <div v-if="loading" class="card"><p class="muted">正在加载收藏…</p></div>
   <div v-else-if="error" class="card">
