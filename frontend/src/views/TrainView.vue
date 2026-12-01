@@ -7,9 +7,6 @@
         <span v-if="answeredCount" class="score-pill">
           正确 {{ correctCount }}/{{ answeredCount }}
         </span>
-        <RouterLink class="chip clickable" to="/train/unit">按单元练 →</RouterLink>
-        <RouterLink class="chip clickable" to="/train/blindbox">案例盲盒 →</RouterLink>
-        <RouterLink class="chip clickable" to="/train/recite">背诵打卡 →</RouterLink>
       </div>
     </div>
 
