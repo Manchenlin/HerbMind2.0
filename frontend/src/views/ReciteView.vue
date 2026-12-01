@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/train">练习</RouterLink> / 背诵打卡
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>背诵打卡</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">背诵打卡</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    默写条文，按字面比对给分；背对的隔几天再问一次（间隔重复）。
-  </p>
 
   <div v-if="loading" class="card"><p class="muted">正在加载待背条文…</p></div>
   <div v-else-if="error" class="card">

@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/me">我的</RouterLink> / 我的方证库
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>我的方证库</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">我的方证库</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    按方聚合 —— 一个方练过几次、最好多少分、最近一次怎么样。
-  </p>
 
   <div v-if="loading" class="card"><p class="muted">正在加载方证库…</p></div>
   <div v-else-if="error" class="card">

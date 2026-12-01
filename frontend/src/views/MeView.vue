@@ -1,5 +1,4 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / 我的</div>
 
   <!-- 加载 / 错误 -->
   <div v-if="loading" class="card">

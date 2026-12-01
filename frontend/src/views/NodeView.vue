@@ -1,15 +1,4 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/library">典籍</RouterLink>
-    <template v-if="d?.bookTitle"> / {{ d.bookTitle }}</template>
-    <template v-if="d">
-      <template v-for="b in d.breadcrumb" :key="b.id">
-        / <RouterLink :to="`/node/${b.id}`">{{ b.name }}</RouterLink>
-      </template>
-      / {{ d.node.title }}
-    </template>
-  </div>
 
   <!-- 详情主体在 components/NodeDetail.vue：典籍页右侧内嵌的是同一个组件 -->
   <NodeDetail :id="id" @loaded="onLoaded">

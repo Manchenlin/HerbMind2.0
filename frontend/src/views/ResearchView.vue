@@ -1,16 +1,9 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / 科研
-  </div>
 
-  <div
-    style="display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:18px"
-  >
-    <div>
-      <h1 class="serif" style="font-size:26px">科研工作台</h1>
-      <p class="muted" style="margin-top:4px">用药频次 · 证候分布 · 经典/章节分布，可复现导出。</p>
-    </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">科研工作台</h1>
+    <div class="ph-extra">
       <RouterLink class="btn ghost" to="/research/export">数据导出</RouterLink>
       <RouterLink class="btn primary" to="/graph">进入图谱</RouterLink>
     </div>
@@ -25,7 +18,7 @@
     <h3>科研数据加载失败</h3>
     <p class="muted" style="margin-top:6px">{{ error }}</p>
     <p class="muted" style="margin-top:10px">
-      请确认后端已启动（svc-insight :8086 / BFF :8090），且已导入数据快照。
+      服务暂时不可用，请稍后重试。
     </p>
     <button class="btn ghost sm" type="button" style="margin-top:14px" @click="load">重试</button>
   </div>

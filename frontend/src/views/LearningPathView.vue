@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/me">我的</RouterLink> / 学习路径
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>学习路径</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">学习路径</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    一条从当前进度往下走的路线：练过的按时间排（看得见成长），没练的按同书优先推。
-  </p>
 
   <div v-if="loading" class="card"><p class="muted">正在计算路径…</p></div>
   <div v-else-if="error" class="card">

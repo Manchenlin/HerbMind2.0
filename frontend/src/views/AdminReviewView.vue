@@ -1,11 +1,9 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / <RouterLink to="/admin">治理后台</RouterLink> / 复核工单</div>
 
-  <h1 class="serif" style="margin-bottom:6px">复核工单</h1>
-  <p class="muted" style="margin-bottom:16px">
-    待复核 {{ pendingCount }} 条 · 通过 / 驳回只改本地状态，
-    <span class="mono">/internal/governance/**</span> 落地后才会真正写库。
-  </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>复核工单</h1>
+  </div>
 
   <AdminTabs />
 

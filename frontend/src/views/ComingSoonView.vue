@@ -1,5 +1,4 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / {{ title }}</div>
 
   <div class="card" style="margin-top:12px">
     <h1 class="serif" style="margin-bottom:6px">{{ title }}</h1>

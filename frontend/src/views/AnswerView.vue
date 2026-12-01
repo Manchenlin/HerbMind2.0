@@ -1,7 +1,4 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/train">练习</RouterLink> / 答题
-  </div>
 
   <!-- 没有题面：直接访问 URL 或会话过期 -->
   <div v-if="!question" class="card">

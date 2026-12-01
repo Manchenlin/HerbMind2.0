@@ -55,6 +55,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '案例详情', owner: '域1', proto: 'case.html' }
   },
   {
+    path: '/cases',
+    name: 'cases',
+    component: () => import('@/views/CaseLibraryView.vue'),
+    meta: { title: '医案研读', owner: '域1', proto: 'case.html' }
+  },
+  {
     path: '/quote/:id',
     name: 'quote',
     component: () => import('@/views/QuoteView.vue'),
@@ -138,6 +144,12 @@ const routes: RouteRecordRaw[] = [
     name: 'train-recite',
     component: () => import('@/views/ReciteView.vue'),
     meta: { title: '背诵打卡', owner: '域2', proto: 'train.html' }
+  },
+  {
+    path: '/daily',
+    name: 'daily',
+    component: () => import('@/views/DailyView.vue'),
+    meta: { title: '每日一方', owner: '域1', proto: 'formula.html' }
   },
   {
     path: '/me/favorites',

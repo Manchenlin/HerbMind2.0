@@ -1,9 +1,8 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / 讨论区</div>
-  <h1 class="serif" style="margin-bottom: 6px">讨论区</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    方证辨疑、条文理解、练习心得。发话题和回复都会记在你自己的账号下。
-  </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>讨论区</h1>
+  </div>
 
   <div class="grid" style="grid-template-columns: 1fr 330px">
     <section>

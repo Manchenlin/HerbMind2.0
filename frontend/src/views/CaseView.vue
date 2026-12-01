@@ -1,21 +1,11 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/library">典籍</RouterLink> /
-    <template v-if="c?.bookTitle">{{ c.bookTitle }} / </template>
-    <template v-if="c?.chapter">{{ c.chapter }} / </template>
-    <template v-if="c?.mainFormulaId">
-      <RouterLink :to="`/formula/${c.mainFormulaId}`">{{ c.mainFormulaName || '主方' }}</RouterLink> /
-    </template>
-    医案
-  </div>
 
   <div v-if="loading" class="card"><p class="muted">加载中…</p></div>
 
   <div v-else-if="error" class="card">
     <h3>医案加载失败</h3>
     <p class="muted" style="margin-top:6px">{{ error }}</p>
-    <p class="muted" style="margin-top:10px">请确认 svc-catalog 与 BFF 已启动，且数据快照已导入。</p>
+    <p class="muted" style="margin-top:10px">服务暂时不可用，请稍后重试。</p>
   </div>
 
   <template v-else-if="c">

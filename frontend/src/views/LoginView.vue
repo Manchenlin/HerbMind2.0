@@ -38,7 +38,7 @@
           <button class="btn primary" type="submit" :disabled="loading" style="width:100%;justify-content:center;margin-top:6px">
             {{ loading ? '登录中…' : '登录' }}
           </button>
-          <div class="form-hint">已接入 POST /api/biz/user/login（域2 svc-identity）</div>
+          <div class="form-hint">一个账号，贯通检索、练习与笔记。</div>
           <div class="center" style="margin-top:16px">
             <span class="muted" style="font-size:13px">还没有账号？</span>
             <button class="btn ghost sm" type="button" style="margin-left:8px" @click="switchPanel('reg')">

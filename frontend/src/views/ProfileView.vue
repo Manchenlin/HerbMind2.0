@@ -1,11 +1,8 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> / <RouterLink to="/me">我的</RouterLink> / 学习档案
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>学习档案</h1>
   </div>
-  <h1 class="serif" style="margin-bottom: 6px">学习档案</h1>
-  <p class="muted" style="margin-bottom: 22px">
-    按三部经典拆解你的掌握度，并给出下一步该练什么。
-  </p>
 
   <div v-if="loading" class="card">
     <p class="muted">正在汇总你的学习记录…</p>

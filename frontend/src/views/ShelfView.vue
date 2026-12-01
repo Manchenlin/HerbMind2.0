@@ -1,12 +1,9 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / 书架</div>
 
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px">
-    <div>
-      <h1 class="serif" style="margin-bottom:6px">书架 · 语料库</h1>
-      <p class="muted">插拔式语料：平台以同一套骨架适配多类书籍，新书接入 = 注册 + 跑导入，不改系统。</p>
-    </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap">
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">书架 · 语料库</h1>
+    <div class="ph-extra">
       <RouterLink class="btn primary sm" to="/shelf/import">＋ 导入语料</RouterLink>
       <RouterLink class="btn ghost sm" to="/library">进入当前语料 →</RouterLink>
     </div>
@@ -22,7 +19,7 @@
     <h3>书架加载失败</h3>
     <p class="muted" style="margin-top:6px">{{ error }}</p>
     <p class="muted" style="margin-top:10px">
-      请确认后端已启动（BFF :8090 / svc-catalog :8082），且已导入数据快照。
+      服务暂时不可用，请稍后重试。
     </p>
     <button class="btn ghost sm" style="margin-top:14px" @click="load">重试</button>
   </section>

@@ -1,15 +1,10 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / <RouterLink to="/ask">智能问答</RouterLink> / 会话历史</div>
 
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:14px">
-    <div>
-      <h1 class="serif" style="font-size:24px">会话历史</h1>
-      <p class="muted" style="margin-top:4px">
-        共 {{ conversations.length }} 个会话 · 存档在浏览器本地
-        （<span class="mono">GET /api/agent/history</span> 未实现，服务端落库后再切过去）
-      </p>
-    </div>
-    <div style="display:flex;gap:8px">
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">会话历史</h1>
+    <div class="ph-extra">
+      <span class="chip">{{ conversations.length }} 个会话</span>
       <button class="btn ghost sm" :disabled="!conversations.length" @click="clearAll">清空全部</button>
       <RouterLink class="btn primary sm" to="/ask">＋ 新会话</RouterLink>
     </div>

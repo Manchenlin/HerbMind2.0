@@ -1,12 +1,12 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / 治理后台</div>
 
-  <h1 class="serif" style="margin-bottom:6px">数据治理后台</h1>
-  <p class="muted" style="margin-bottom:16px">
-    内容校验流转 · 复核工单 · OCR 疑点 · 操作留痕。
-    <b>工单与疑点为示意数据</b>（<span class="mono">svc-governance</span> :8087 未建）；
-    规模数字读自 <span class="mono">/api/agent/health</span>，是真实的。
-  </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1>数据治理后台</h1>
+    <div class="ph-extra">
+      <span class="chip gold" title="工单与 OCR 疑点为示意数据；规模数字读自 /api/agent/health，是真实的">工单/疑点为示意数据</span>
+    </div>
+  </div>
 
   <AdminTabs />
 

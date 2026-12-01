@@ -1,14 +1,12 @@
 <template>
-  <div class="crumb"><RouterLink to="/">首页</RouterLink> / 图谱</div>
 
-  <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px">
-    <div>
-      <h1 class="serif" style="font-size:24px">知识图谱探索</h1>
-      <p class="muted" style="margin-top:4px">
-        以「{{ data?.center.name ?? entity }}」为中心的 1 跳邻居 · 节点 {{ shownNodes.length }} 个 / 关系 {{ shownEdges.length }} 条
-      </p>
+  <div class="page-head">
+    <span class="ph-bar"></span>
+    <h1 class="serif">知识图谱探索</h1>
+    <div class="ph-extra">
+      <span class="chip">中心「{{ data?.center.name ?? entity }}」· 节点 {{ shownNodes.length }} / 关系 {{ shownEdges.length }}</span>
+      <RouterLink class="chip clickable" to="/graph/map">方证相似度地图 →</RouterLink>
     </div>
-    <RouterLink class="chip clickable" to="/graph/map">方证相似度地图 →</RouterLink>
   </div>
 
   <!-- 查询：后端 /api/biz/graph/neighbors 支持方名、方剂 ID(f_1)、药名、药味 ID(h_麻黄) -->
@@ -55,11 +53,14 @@
 
   <div class="card" style="padding:0;overflow:hidden">
     <GraphCanvas :nodes="shownNodes" :edges="shownEdges" :active-id="selectedId" @select="openNode" />
+    <p v-if="!loading && data && !shownEdges.length" class="graph-hint">
+      「{{ data.center.name }}」暂时没有关联节点。库里目前只建了「药 → 方」的方向，换成这些药试试：
+      <button v-for="s in HINTS" :key="s" class="hint-link" @click="load(s)">{{ s }}</button>
+    </p>
   </div>
 
   <p class="muted" style="margin-top:10px">
-    数据来源：<span class="mono">svc-graph</span> → Neo4j（节点 {{ data?.nodes.length ?? 0 }} 个邻居，含中心）。
-    点击节点查看详情；悬停高亮其邻居。
+    点击节点查看详情；悬停可高亮它的邻居。
   </p>
 
   <NodeDrawer :open="!!selected" :title="selected?.name ?? ''" @close="selectedId = ''">
@@ -123,10 +124,12 @@ const TYPES: Array<{ label: NodeLabel; text: string }> = [
 ]
 
 /** 快捷入口：都是库里确有的实体，避免用户瞎猜导致 404 */
-const SHORTCUTS = ['麻黄汤', '桂枝汤', '葛根汤', '麻黄', '桂枝']
+const SHORTCUTS = ['桂枝', '甘草', '麻黄', '生姜', '大枣']
+const HINTS = ['桂枝', '甘草', '麻黄']
 
-const keyword = ref('麻黄汤')
-const entity = ref('麻黄汤')
+// 默认从「药」出发：库里方→药方向没建边，从方名进来会是空图
+const keyword = ref('桂枝')
+const entity = ref('桂枝')
 const data = ref<NeighborsVO | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -141,26 +144,26 @@ function guessLabel(q: string): GraphLabel | undefined {
 }
 
 /**
- * 按「方剂 → 药味」顺序查一次。
+ * 按「药味 → 方剂」顺序查一次。
  *
- * 契约 §15.1 的 `label` 默认值是 `Formula`，所以用户输入中文药名（桂枝）会先拿到
- * 4040「图中找不到实体」——那不是真没有，是类型没给对。这里在 404 且带后端 msg
- * （`isEntityMissing`）时按 `Herb` 再查一次；两个都没有才如实报错。
+ * 库里只建了「方 —组成→ 药」这一个方向，方剂作为中心查不到任何邻居，
+ * 所以中文名先按 Herb 查：命中就直接是能看的图；只有药名不存在时才回退查方剂。
+ * 不带 label 的请求会被后端当成无此路由直接 404，因此这里总是显式带上类型。
  */
 async function queryNeighbors(q: string): Promise<NeighborsVO> {
   const label = guessLabel(q)
   if (label) return getGraphNeighbors({ entity: q, label, hops: 1, limit: 50 })
   try {
-    return await getGraphNeighbors({ entity: q, hops: 1, limit: 50 })
+    return await getGraphNeighbors({ entity: q, label: 'Herb', hops: 1, limit: 50 })
   } catch (e) {
     if (!isEntityMissing(e)) throw e
     try {
-      return await getGraphNeighbors({ entity: q, label: 'Herb', hops: 1, limit: 50 })
-    } catch (herbErr) {
-      if (!isEntityMissing(herbErr)) throw herbErr
+      return await getGraphNeighbors({ entity: q, label: 'Formula', hops: 1, limit: 50 })
+    } catch (formulaErr) {
+      if (!isEntityMissing(formulaErr)) throw formulaErr
       // 两个类型都查过才下"不存在"的结论：保留服务端原文，只在后面补一句已试过的范围，
       // 不要用自造字符串覆盖掉原始 msg。
-      throw new Error(`${graphErrMsg(herbErr)}（已按方剂、药味各查一次）`)
+      throw new Error(`${graphErrMsg(formulaErr)}（已按药味、方剂各查一次）`)
     }
   }
 }
@@ -227,3 +230,34 @@ function openNode(id: string) {
 
 onMounted(() => load(entity.value))
 </script>
+
+<style scoped>
+/* 空图提示：贴着画布底部，不遮挡节点 */
+.graph-hint {
+  margin: 0;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-2);
+  background: rgba(255, 255, 255, 0.72);
+  border-top: 1px solid var(--border);
+}
+.hint-link {
+  border: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s;
+}
+.hint-link:hover {
+  background: var(--primary);
+  color: #fff;
+}
+</style>

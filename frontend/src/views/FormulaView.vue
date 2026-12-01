@@ -1,11 +1,4 @@
 <template>
-  <div class="crumb">
-    <RouterLink to="/">首页</RouterLink> /
-    <RouterLink to="/library">典籍</RouterLink> /
-    <template v-if="f?.bookTitle">{{ f.bookTitle }} / </template>
-    <template v-if="f?.chapter">{{ f.chapter }} / </template>
-    {{ f?.name || id }}
-  </div>
 
   <div v-if="loading" class="card"><p class="muted">加载中…</p></div>
 
@@ -13,7 +6,7 @@
     <h3>方剂加载失败</h3>
     <p class="muted" style="margin-top:6px">{{ error }}</p>
     <p class="muted" style="margin-top:10px">
-      请确认后端已启动（svc-catalog :8082 / BFF :8090），且已导入数据快照。
+      服务暂时不可用，请稍后重试。
     </p>
   </div>
 
