@@ -73,16 +73,43 @@ body.leaving{opacity:0;transform:translateY(-8px)}
 .crumb{font-size:12.5px;color:var(--text-3);margin-bottom:14px;letter-spacing:.2px}
 .crumb a:hover{color:var(--primary)}
 
-/* ---------- 页头：一条细竖线 + 标题，不放说明小字 ---------- */
-.page-head{display:flex;align-items:center;gap:14px;margin:2px 0 24px;flex-wrap:wrap}
-.page-head .ph-bar{width:4px;height:30px;border-radius:2px;flex:none;
-  background:linear-gradient(180deg,var(--primary),var(--primary-deep))}
-.page-head h1{font-size:clamp(24px,2.4vw,30px);line-height:1.2;font-weight:700;letter-spacing:2px;margin:0}
-.page-head .ph-extra{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* ---------- 页头：精致标题横幅，与首页视觉语言统一 ---------- */
+.page-head{
+  position:relative;overflow:hidden;
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  margin:2px 0 26px;padding:22px 28px;
+  border-radius:20px;
+  background:
+    radial-gradient(560px 180px at 94% 0%, rgba(10,132,255,.16), transparent 62%),
+    linear-gradient(118deg, rgba(255,255,255,.88), rgba(255,255,255,.56));
+  border:1px solid rgba(255,255,255,.92);
+  -webkit-backdrop-filter:saturate(160%) blur(20px);backdrop-filter:saturate(160%) blur(20px);
+  box-shadow:0 14px 36px rgba(4,48,110,.13), inset 0 1px 0 rgba(255,255,255,.95);
+}
+/* 右侧同心圆装饰 */
+.page-head::after{content:"";position:absolute;right:46px;top:50%;transform:translateY(-50%);
+  width:104px;height:104px;border-radius:50%;
+  border:1.5px solid rgba(10,132,255,.16);
+  box-shadow:0 0 0 16px rgba(10,132,255,.05),0 0 0 34px rgba(10,132,255,.035);
+  pointer-events:none}
+.page-head .ph-bar{position:relative;z-index:1;width:6px;height:46px;border-radius:4px;flex:none;
+  background:linear-gradient(180deg,#63C6FF,#0A84FF 52%,#0060DF);
+  box-shadow:0 5px 16px rgba(10,132,255,.42),0 0 0 4px rgba(10,132,255,.10)}
+.page-head h1{position:relative;z-index:1;margin:0;
+  font-family:'Noto Serif SC','Songti SC',Georgia,serif;
+  font-size:clamp(26px,2.8vw,34px);line-height:1.2;font-weight:800;letter-spacing:3px;
+  color:var(--primary-deep)}
+.page-head h1::after{content:"HERBMIND · 本草心智";display:block;
+  margin-top:7px;font-family:-apple-system,BlinkMacSystemFont,'Microsoft YaHei',sans-serif;
+  font-size:11px;font-weight:700;letter-spacing:2.6px;color:var(--primary);opacity:.72}
+.page-head .ph-extra{margin-left:auto;position:relative;z-index:1;
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 @media(max-width:760px){
-  .page-head{gap:10px;margin:0 0 16px}
-  .page-head .ph-bar{width:3px;height:24px}
-  .page-head h1{font-size:22px;letter-spacing:1.5px}
+  .page-head{gap:12px;margin:0 0 16px;padding:18px}
+  .page-head::after{right:14px;width:72px;height:72px;box-shadow:0 0 0 10px rgba(10,132,255,.05)}
+  .page-head .ph-bar{width:5px;height:38px}
+  .page-head h1{font-size:23px;letter-spacing:2px}
+  .page-head h1::after{font-size:10px;letter-spacing:2px;margin-top:5px}
   .page-head .ph-extra{margin-left:0;width:100%}
 }
 .grid{display:grid;gap:18px}
