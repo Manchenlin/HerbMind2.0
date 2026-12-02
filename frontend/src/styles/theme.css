@@ -3,19 +3,19 @@
 
 :root{
   /* Apple Store 蓝 + 毛玻璃皮肤：全局换色，一处覆盖所有页面 */
-  --primary:#0A84FF; --primary-deep:#0060DF; --primary-soft:rgba(10,132,255,.12);
-  --accent:#5E5CE6; --accent-soft:rgba(94,92,230,.12); --gold:#32ADE6;
+  --primary:#1F6491; --primary-deep:#123D5C; --primary-soft:rgba(31,100,145,.12);
+  --accent:#433C55; --accent-soft:rgba(94,92,230,.12); --gold:#32ADE6;
   --bg:transparent; --surface:rgba(255,255,255,.62); --surface-2:rgba(255,255,255,.40);
   --border:rgba(255,255,255,.55); --border-strong:rgba(255,255,255,.72);
   --text:#0B2545; --text-2:#3C5A7E; --text-3:#6C88AA;
   --success:#34C759; --success-soft:rgba(52,199,89,.14);
   --warning:#FF9F0A; --warning-soft:rgba(255,159,10,.14);
   --error:#FF453A; --error-soft:rgba(255,69,58,.13);
-  --info:#0A84FF; --info-soft:rgba(10,132,255,.12);
+  --info:#1F6491; --info-soft:rgba(31,100,145,.12);
   --radius-sm:8px; --radius:14px; --radius-lg:22px;
-  --shadow-1:0 2px 10px rgba(6,42,90,.08);
-  --shadow-2:0 10px 30px rgba(6,42,90,.14);
-  --shadow-3:0 20px 50px rgba(6,42,90,.22);
+  --shadow-1:0 2px 10px rgba(40,34,22,.08);
+  --shadow-2:0 10px 30px rgba(40,34,22,.14);
+  --shadow-3:0 20px 50px rgba(40,34,22,.22);
   --ease:cubic-bezier(.22,.61,.36,1);
   --maxw:1200px;
 }
@@ -28,7 +28,7 @@ html{
   background-image:
     radial-gradient(1100px 760px at 8% -6%, rgba(255,255,255,.55), transparent 62%),
     radial-gradient(900px 680px at 92% 14%, rgba(120,195,255,.38), transparent 60%),
-    radial-gradient(1100px 820px at 72% 106%, rgba(10,132,255,.18), transparent 62%),
+    radial-gradient(1100px 820px at 72% 106%, rgba(31,100,145,.18), transparent 62%),
     linear-gradient(150deg,#E4F1FD 0%,#CFE3F8 45%,#B4D4F5 100%);
   background-attachment:fixed;
 }
@@ -80,21 +80,21 @@ body.leaving{opacity:0;transform:translateY(-8px)}
   margin:2px 0 26px;padding:22px 28px;
   border-radius:20px;
   background:
-    radial-gradient(560px 180px at 94% 0%, rgba(10,132,255,.16), transparent 62%),
+    radial-gradient(560px 180px at 94% 0%, rgba(31,100,145,.16), transparent 62%),
     linear-gradient(118deg, rgba(255,255,255,.88), rgba(255,255,255,.56));
   border:1px solid rgba(255,255,255,.92);
   -webkit-backdrop-filter:saturate(160%) blur(20px);backdrop-filter:saturate(160%) blur(20px);
-  box-shadow:0 14px 36px rgba(4,48,110,.13), inset 0 1px 0 rgba(255,255,255,.95);
+  box-shadow:0 14px 36px rgba(74,58,34,.13), inset 0 1px 0 rgba(255,255,255,.95);
 }
 /* 右侧同心圆装饰 */
 .page-head::after{content:"";position:absolute;right:46px;top:50%;transform:translateY(-50%);
   width:104px;height:104px;border-radius:50%;
-  border:1.5px solid rgba(10,132,255,.16);
-  box-shadow:0 0 0 16px rgba(10,132,255,.05),0 0 0 34px rgba(10,132,255,.035);
+  border:1.5px solid rgba(31,100,145,.16);
+  box-shadow:0 0 0 16px rgba(31,100,145,.05),0 0 0 34px rgba(31,100,145,.035);
   pointer-events:none}
 .page-head .ph-bar{position:relative;z-index:1;width:6px;height:46px;border-radius:4px;flex:none;
-  background:linear-gradient(180deg,#63C6FF,#0A84FF 52%,#0060DF);
-  box-shadow:0 5px 16px rgba(10,132,255,.42),0 0 0 4px rgba(10,132,255,.10)}
+  background:linear-gradient(180deg,#63C6FF,#1F6491 52%,#123D5C);
+  box-shadow:0 5px 16px rgba(31,100,145,.42),0 0 0 4px rgba(31,100,145,.10)}
 .page-head h1{position:relative;z-index:1;margin:0;
   font-family:'Noto Serif SC','Songti SC',Georgia,serif;
   font-size:clamp(26px,2.8vw,34px);line-height:1.2;font-weight:800;letter-spacing:3px;
@@ -106,7 +106,7 @@ body.leaving{opacity:0;transform:translateY(-8px)}
   display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 @media(max-width:760px){
   .page-head{gap:12px;margin:0 0 16px;padding:18px}
-  .page-head::after{right:14px;width:72px;height:72px;box-shadow:0 0 0 10px rgba(10,132,255,.05)}
+  .page-head::after{right:14px;width:72px;height:72px;box-shadow:0 0 0 10px rgba(31,100,145,.05)}
   .page-head .ph-bar{width:5px;height:38px}
   .page-head h1{font-size:23px;letter-spacing:2px}
   .page-head h1::after{font-size:10px;letter-spacing:2px;margin-top:5px}
@@ -293,7 +293,7 @@ footer a{color:var(--text-2)}
 
 /* ---------- 登录 / 认证 ---------- */
 .auth{display:grid;grid-template-columns:1.05fr .95fr;min-height:100vh}
-.auth-brand{background:linear-gradient(135deg,#0A84FF,#0058C9);color:#fff;padding:56px 52px;
+.auth-brand{background:linear-gradient(135deg,#1F6491,#123D5C);color:#fff;padding:56px 52px;
   display:flex;flex-direction:column;justify-content:center;gap:18px;position:relative;overflow:hidden}
 .auth-brand::before{content:"";position:absolute;inset:0;opacity:.5;
   background-image:radial-gradient(circle at 15% 22%,rgba(255,255,255,.2),transparent 42%),
@@ -334,7 +334,7 @@ footer a{color:var(--text-2)}
   --glass-strong:rgba(255,255,255,.74);
   --glass-line:rgba(255,255,255,.62);
   --glass-blur:saturate(170%) blur(22px);
-  --glass-shadow:0 10px 36px rgba(4,48,110,.16),inset 0 1px 0 rgba(255,255,255,.55);
+  --glass-shadow:0 10px 36px rgba(74,58,34,.16),inset 0 1px 0 rgba(255,255,255,.55);
 }
 
 /* 顶栏：毛玻璃 */
@@ -342,7 +342,7 @@ footer a{color:var(--text-2)}
   background:rgba(255,255,255,.44)!important;
   -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
   border-bottom:1px solid rgba(255,255,255,.55)!important;
-  box-shadow:0 6px 24px rgba(4,48,110,.08);
+  box-shadow:0 6px 24px rgba(74,58,34,.08);
 }
 .topbar .nav a.active{color:var(--primary-deep)}
 
@@ -356,13 +356,13 @@ footer a{color:var(--text-2)}
 }
 .card.link:hover,.bookcard:hover,.rowitem:hover{
   border-color:rgba(255,255,255,.9)!important;
-  box-shadow:0 16px 40px rgba(4,48,110,.22),inset 0 1px 0 rgba(255,255,255,.6);
+  box-shadow:0 16px 40px rgba(74,58,34,.22),inset 0 1px 0 rgba(255,255,255,.6);
 }
 
 /* 主按钮：实心 Apple 蓝；幽灵按钮：磨砂 */
 .btn.primary{
-  background:linear-gradient(180deg,#3AA0FF,#0A84FF)!important;color:#fff!important;
-  box-shadow:0 8px 20px rgba(10,132,255,.38);border:1px solid rgba(255,255,255,.35)!important;
+  background:linear-gradient(180deg,#2C7CA9,#1F6491)!important;color:#fff!important;
+  box-shadow:0 8px 20px rgba(31,100,145,.38);border:1px solid rgba(255,255,255,.35)!important;
 }
 .btn.primary:hover{filter:brightness(1.06)}
 .btn.ghost,.steps .st,.pill-tabs{
@@ -374,12 +374,12 @@ footer a{color:var(--text-2)}
 
 /* Chip：磨砂胶囊 */
 .chip,.badge{background:rgba(255,255,255,.5)!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.chip.primary{color:var(--primary-deep)!important;border-color:rgba(10,132,255,.35)!important}
+.chip.primary{color:var(--primary-deep)!important;border-color:rgba(31,100,145,.35)!important}
 .chip.sel,.role.jun{background:var(--primary)!important;color:#fff!important;border-color:transparent!important}
 
 /* 输入 / 选择：磨砂通透 */
 .input,textarea.input,.booksel{color:var(--text)!important}
-.input:focus{background:rgba(255,255,255,.8)!important;box-shadow:0 0 0 4px rgba(10,132,255,.22)!important}
+.input:focus{background:rgba(255,255,255,.8)!important;box-shadow:0 0 0 4px rgba(31,100,145,.22)!important}
 
 /* 表格：磨砂表头与悬浮 */
 table.tb th{background:rgba(255,255,255,.42)!important;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
@@ -392,20 +392,20 @@ table.tb tr:hover td{background:rgba(255,255,255,.4)!important}
 .section-title .dot{background:var(--primary)!important}
 
 /* 朗读/对话气泡 */
-.bubble.me{background:linear-gradient(180deg,#3AA0FF,#0A84FF)!important;color:#fff!important}
+.bubble.me{background:linear-gradient(180deg,#2C7CA9,#1F6491)!important;color:#fff!important}
 .typing::after{color:var(--primary)!important}
 
 /* 抽屉与遮罩：更透的磨砂 */
 .drawer{background:rgba(248,252,255,.9)!important;-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur)}
-.overlay{background:rgba(6,42,90,.32)!important}
+.overlay{background:rgba(40,34,22,.32)!important}
 
 /* Toast 深色保留，但加圆角玻璃感 */
 .toast{background:rgba(11,37,69,.92)!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.18)}
 
 /* 滚动条：浅色 */
 ::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:rgba(10,132,255,.28);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
-::-webkit-scrollbar-thumb:hover{background:rgba(10,132,255,.45);background-clip:padding-box}
+::-webkit-scrollbar-thumb{background:rgba(31,100,145,.28);border-radius:10px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(31,100,145,.45);background-clip:padding-box}
 ::-webkit-scrollbar-track{background:transparent}
 
 /* ---------- 全局返回键（所有子页统一，替代原导航栏） ---------- */
@@ -422,7 +422,7 @@ table.tb tr:hover td{background:rgba(255,255,255,.4)!important}
   padding:8px 16px;border-radius:999px;font-size:14px;font-weight:600;
   color:var(--primary-deep);text-decoration:none;
   background:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.9);
-  box-shadow:0 4px 14px rgba(4,48,110,.1);transition:.16s var(--ease);
+  box-shadow:0 4px 14px rgba(74,58,34,.1);transition:.16s var(--ease);
 }
 .backbar .back:hover{background:#fff;transform:translateX(-2px)}
 .backbar .brandmini{font-weight:800;letter-spacing:1px;color:var(--primary-deep);font-size:15px}

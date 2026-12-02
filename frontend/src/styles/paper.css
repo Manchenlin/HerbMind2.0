@@ -1,0 +1,660 @@
+/* ============================================================
+   HerbMind · 纸墨层（最后加载，负责「材质」与「配色」）
+   ------------------------------------------------------------
+   上一版是冷蓝毛玻璃：亮蓝渐变 + 半透明磨砂 + 发光描边。
+   那套皮肤的问题是「像某个 SaaS 后台」，而不是一本讲本草的书。
+
+   这一层把它换成纸上印刷的观感：
+   · 底色  宣纸暖白，带极淡纤维颗粒与帘纹（两层固定纹理）
+   · 卡片  不透明的纸卡，暖褐细边 + 两层极轻的暖投影（不再透光）
+   · 主色  退到靛青（青花/靛蓝），不再用荧光 Apple 蓝
+   · 点睛  只用朱砂（印章、竖条、引线）与泥金，不发光、不大渐变
+   · 呼吸  所有背景都是多层极淡渐变，像纸本身的深浅，而不是色块
+   ============================================================ */
+
+:root {
+  /* 纸 */
+  --paper: #F5F2E9;
+  --paper-hi: #FDFBF5;
+  --paper-lo: #EDE8DA;
+  --paper-line: rgba(126, 110, 80, .23);
+  --paper-line-2: rgba(126, 110, 80, .10);
+
+  /* 墨 */
+  --ink: #231F19;
+  --ink-2: #4E4738;
+  --ink-3: #8B8271;
+
+  /* 朱砂 */
+  --seal: #B23A2F;
+  --seal-deep: #8E2A22;
+  --seal-soft: rgba(178, 58, 47, .09);
+
+  /* 靛青 / 泥金 */
+  --indigo: #1F6491;
+  --indigo-deep: #123D5C;
+  --gold-ink: #A8813B;
+
+  /* ---- 覆盖主题变量：所有引用 --primary 的地方一起换色 ---- */
+  --primary: var(--indigo);
+  --primary-deep: var(--indigo-deep);
+  --primary-soft: rgba(31, 100, 145, .10);
+  --accent: #8A5A3B;
+  --accent-soft: rgba(138, 90, 59, .10);
+  --gold: var(--gold-ink);
+
+  --text: var(--ink);
+  --text-2: var(--ink-2);
+  --text-3: var(--ink-3);
+
+  --surface: #FDFBF4;
+  --surface-2: #F3EEE2;
+  --border: var(--paper-line);
+  --border-strong: rgba(126, 110, 80, .30);
+
+  --shadow-1: 0 1px 2px rgba(74, 58, 34, .06);
+  --shadow-2: 0 2px 4px rgba(74, 58, 34, .06), 0 12px 28px rgba(74, 58, 34, .09);
+  --shadow-3: 0 6px 16px rgba(74, 58, 34, .10), 0 30px 60px rgba(74, 58, 34, .16);
+
+  /* ---- 覆盖玻璃变量：blur 归零，玻片直接变成纸片 ---- */
+  --glass: #FDFBF4;
+  --glass-strong: #FDFBF5;
+  --glass-line: var(--paper-line);
+  --glass-blur: none;
+  --glass-shadow:
+    0 1px 0 rgba(255, 255, 255, .9) inset,
+    0 1px 2px rgba(74, 58, 34, .05),
+    0 8px 22px rgba(74, 58, 34, .06);
+
+  /* 纸纤维：一组极淡的噪点，叠在纸色上做颗粒 */
+  --paper-fiber: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23f)' opacity='.26'/%3E%3C/svg%3E");
+}
+
+/* ---------- 1. 纸底：暖白多层晕染，滚屏时不动 ---------- */
+html {
+  background-color: var(--paper);
+  /* 纸不会是一块均匀的色。这里压四处深浅：左上偏亮、右上带一点旧纸的青，
+     中下是赭黄，右下再回亮，最后兜一层整体渐变。 */
+  background-image:
+    radial-gradient(760px 540px at 12% 4%, rgba(255, 255, 255, .92), transparent 58%),
+    radial-gradient(700px 480px at 82% 14%, rgba(190, 210, 202, .42), transparent 60%),
+    radial-gradient(560px 400px at 34% 68%, rgba(208, 194, 164, .38), transparent 62%),
+    radial-gradient(720px 520px at 92% 96%, rgba(255, 255, 255, .52), transparent 58%),
+    linear-gradient(158deg, #F8F5EB 0%, #F1ECDD 46%, #E6DFCC 100%);
+  background-attachment: fixed;
+}
+
+/* 纤维颗粒：铺满视口，multiply 之后只有 3% 的黑，像纸的肌理 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: .34;
+  background-image: var(--paper-fiber);
+  mix-blend-mode: multiply;
+}
+
+/* 帘纹：宣纸抄纸时留下的横向极细水纹 */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* 第一层是四边轻微压暗（旧纸放在桌上，边缘总比中间暗），第二层是帘纹 */
+  background-image:
+    radial-gradient(132% 104% at 50% 36%, transparent 58%, rgba(108, 92, 62, .075) 100%),
+    repeating-linear-gradient(0deg,
+      rgba(120, 104, 72, .026) 0 1px,
+      transparent 1px 4px);
+}
+
+/* 内容必须浮在两层纹理之上 */
+#app {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- 2. 顶栏与返回栏：纸面 + 一道书页横线 ---------- */
+.topbar {
+  background: rgba(251, 248, 240, .90) !important;
+  border-bottom: 1px solid var(--paper-line);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 2px 12px rgba(74, 58, 34, .05) !important;
+}
+/* 底部再补一条更淡的线，两根细线是书页栏线的样子 */
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1px;
+  background: var(--paper-line-2);
+  pointer-events: none;
+}
+.topbar .nav a {
+  color: var(--ink-2);
+}
+.topbar .nav a:hover {
+  background: rgba(126, 110, 80, .07);
+  color: var(--ink);
+}
+.nav a.active {
+  color: var(--indigo-deep);
+}
+.nav a.active::after {
+  background: var(--seal);
+}
+.logo {
+  background: linear-gradient(150deg, #2A7BA8, #123D5C);
+  box-shadow: 0 2px 8px rgba(18, 61, 92, .28);
+  letter-spacing: 0;
+}
+
+.backbar {
+  background: rgba(251, 248, 240, .88) !important;
+  border-bottom: 1px solid var(--paper-line);
+}
+.backbar .back {
+  background: rgba(255, 255, 255, .62);
+  border: 1px solid var(--paper-line);
+  color: var(--indigo-deep);
+  box-shadow: 0 1px 2px rgba(74, 58, 34, .06);
+}
+.backbar .back:hover {
+  background: #FFFDF7;
+}
+.backbar .brandmini {
+  color: var(--ink-3);
+  font-family: 'Noto Serif SC', serif;
+  letter-spacing: 3px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+/* ---------- 3. 页头：一张竖起来的小纸签 ---------- */
+.page-head {
+  background:
+    linear-gradient(112deg, #FFFDF7 0%, #F9F4E7 58%, #F3EDDD 100%) !important;
+  border: 1px solid var(--paper-line) !important;
+  box-shadow:
+    0 1px 0 #fff inset,
+    0 1px 2px rgba(74, 58, 34, .05),
+    0 10px 26px rgba(74, 58, 34, .07) !important;
+}
+/* 原来是蓝色同心圆，纸签上不该有这种现代装饰：拿掉，换成右上角的朱印 */
+.page-head::after {
+  display: none;
+}
+/* 左侧竖条改成朱砂——全书最提气的一笔 */
+.page-head .ph-bar {
+  background: linear-gradient(180deg, #D06E5A, #B23A2F 55%, #8E2A22) !important;
+  box-shadow: 0 3px 10px rgba(178, 58, 47, .30), 0 0 0 3px rgba(178, 58, 47, .07) !important;
+}
+.page-head h1 {
+  color: var(--ink) !important;
+  letter-spacing: 4px;
+}
+/* 副标：去掉英文汇标，改成一行小字题跋 */
+.page-head h1::after {
+  content: "本 草 心 智" !important;
+  margin-top: 9px !important;
+  color: var(--seal) !important;
+  -webkit-text-fill-color: var(--seal) !important;
+  font-family: 'Noto Serif SC', serif !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 4px !important;
+  opacity: .62 !important;
+  background: none !important;
+}
+
+/* ---------- 4. 朱印：每页右手边一枚，像藏书印 ---------- */
+.page-seal {
+  /* 不用绝对定位：有的页面右侧还有筛选/跳转按钮，绝对定位会压上去。
+     作为 flex 子项排在最后，margin-left:auto 让它靠右，按钮多时自然被推开。 */
+  position: relative;
+  flex: none;
+  margin-left: auto;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  font-family: 'Noto Serif SC', 'Songti SC', serif;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  color: #FBEDE9;
+  background: linear-gradient(148deg, #C34B3D 0%, #A93328 62%, #8E2A22 100%);
+  box-shadow:
+    0 0 0 1px rgba(120, 34, 26, .35),
+    0 3px 10px rgba(140, 40, 30, .26),
+    inset 0 0 0 3px rgba(255, 235, 230, .22),
+    inset 0 0 20px rgba(84, 18, 12, .38);
+  pointer-events: none;
+  user-select: none;
+}
+/* 印泥吃墨不匀：一层极淡的噪点，screen 之后是浅色斑驳 */
+.page-seal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background-image: var(--paper-fiber);
+  mix-blend-mode: screen;
+  opacity: .30;
+}
+/* 落印：从大一点、淡一点的状态按下来 */
+@keyframes hm-seal-drop {
+  from { opacity: 0; scale: 1.28; rotate: -5deg; filter: blur(1.5px); }
+  60%  { opacity: 1; }
+  to   { opacity: .97; scale: 1; rotate: 0deg; filter: blur(0); }
+}
+.page-seal {
+  animation: hm-seal-drop .62s cubic-bezier(.2, .8, .3, 1) .12s backwards;
+}
+
+/* ---------- 5. 纸卡：不透明、暖边、两层轻投影 ---------- */
+/* 关键是把「背景色」和「背景图」分开写：底色留住，上面叠一层纸纤维。
+   这样光标光斑（只换 background-image）扫过来时，底色不会突然变透明。 */
+.card,
+.stat,
+.rowitem,
+.bookcard,
+.toolcard,
+.bubble.ai,
+.pill-tabs,
+.dropzone,
+.steps .st,
+.toolcard summary {
+  background-color: #FDFBF4 !important;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, .66), rgba(255, 255, 255, 0) 46%),
+    var(--paper-fiber) !important;
+  background-blend-mode: normal, multiply;
+  border: 1px solid var(--paper-line) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .9) inset,
+    0 1px 2px rgba(74, 58, 34, .05),
+    0 8px 22px rgba(74, 58, 34, .07) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 标题层级：不用纯黑，用松烟墨 */
+.card h3,
+.section-title h2 {
+  color: var(--ink);
+  letter-spacing: .5px;
+}
+.muted {
+  color: var(--ink-2);
+}
+
+/* 分区标题前的小方块：朱砂 */
+.section-title .dot {
+  background: var(--seal) !important;
+  border-radius: 2px;
+  rotate: 45deg;
+  box-shadow: none;
+}
+
+/* 输入类：纸上写字，不要磨砂 */
+.input,
+textarea.input,
+.booksel {
+  background: #FFFDF8 !important;
+  border: 1px solid var(--paper-line) !important;
+  box-shadow: 0 1px 2px rgba(74, 58, 34, .05) inset !important;
+  color: var(--ink) !important;
+}
+.input:focus,
+textarea.input:focus {
+  background: #FFFEFB !important;
+  border-color: var(--indigo) !important;
+  box-shadow: 0 0 0 3px rgba(31, 100, 145, .12) !important;
+}
+
+/* ---------- 6. 按钮：靛青实心 / 纸色幽灵 ---------- */
+.btn.primary {
+  background: linear-gradient(180deg, #2C7CA9, #1B5479) !important;
+  border: 1px solid rgba(255, 255, 255, .16) !important;
+  box-shadow: 0 4px 14px rgba(18, 61, 92, .28), inset 0 1px 0 rgba(255, 255, 255, .18) !important;
+  letter-spacing: .5px;
+}
+.btn.primary:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 8px 22px rgba(18, 61, 92, .32), inset 0 1px 0 rgba(255, 255, 255, .2) !important;
+}
+.btn.ghost {
+  background: rgba(255, 253, 246, .8) !important;
+  border: 1px solid var(--paper-line) !important;
+  color: var(--ink) !important;
+  box-shadow: 0 1px 2px rgba(74, 58, 34, .05) !important;
+}
+.btn.ghost:hover {
+  border-color: var(--seal) !important;
+  color: var(--seal) !important;
+  background: #FFFCF6 !important;
+}
+
+/* ---------- 7. 胶囊 / 标签：纸片上的小方签 ---------- */
+.chip,
+.badge {
+  background: rgba(255, 253, 246, .75) !important;
+  border: 1px solid var(--paper-line) !important;
+  color: var(--ink-2);
+  border-radius: 6px;
+}
+.chip.primary {
+  background: rgba(31, 100, 145, .08) !important;
+  color: var(--indigo-deep) !important;
+  border-color: rgba(31, 100, 145, .22) !important;
+}
+.chip.accent {
+  background: rgba(138, 90, 59, .08) !important;
+  color: #7A4A2C !important;
+  border-color: rgba(138, 90, 59, .20) !important;
+}
+.chip.gold {
+  background: rgba(168, 129, 59, .10) !important;
+  color: #7E5E22 !important;
+  border-color: rgba(168, 129, 59, .26) !important;
+}
+.chip.sel {
+  background: var(--seal) !important;
+  border-color: var(--seal) !important;
+  color: #FDF1EC !important;
+}
+
+/* 君臣佐使：朱、靛、褐、金 */
+.role.jun { background: var(--seal) !important; color: #FDF1EC !important; }
+.role.chen { background: var(--indigo) !important; color: #F0F7FB !important; }
+.role.zuo { background: #8B8271 !important; color: #FBF8F0 !important; }
+.role.shi { background: var(--gold-ink) !important; color: #FBF5E9 !important; }
+
+/* ---------- 8. 列表缩略章：一枚小朱印，而不是蓝方块 ---------- */
+.rowitem .thumb {
+  background: linear-gradient(160deg, #F7E7E2, #F1DAD4) !important;
+  color: var(--seal-deep) !important;
+  border: 1px solid rgba(178, 58, 47, .22);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .7) inset;
+  border-radius: 6px;
+}
+.rowitem:hover {
+  border-color: rgba(178, 58, 47, .26) !important;
+}
+
+/* ---------- 9. 引文：朱砂竖线 + 淡黄纸 ---------- */
+.cite {
+  background: linear-gradient(180deg, #FDF8EC, #FBF3E2) !important;
+  border-left: 3px solid var(--gold-ink) !important;
+  border-top: 1px solid var(--paper-line-2) !important;
+  border-right: 1px solid var(--paper-line-2) !important;
+  border-bottom: 1px solid var(--paper-line-2) !important;
+  border-radius: 0 6px 6px 0 !important;
+  color: var(--ink-2);
+}
+.cite .pg {
+  color: var(--seal);
+  opacity: .7;
+}
+
+/* ---------- 10. 表格：栏线 + 表头压一道双线 ---------- */
+table.tb th {
+  background: rgba(243, 238, 226, .85) !important;
+  color: var(--ink-2) !important;
+  font-weight: 700;
+  letter-spacing: .5px;
+  border-bottom: 2px solid var(--paper-line) !important;
+}
+table.tb th,
+table.tb td {
+  border-bottom: 1px solid var(--paper-line-2);
+}
+table.tb tr:hover td {
+  background: rgba(255, 253, 246, .8) !important;
+}
+
+/* ---------- 11. 图谱 / 雷达 / 时间轴：墨色线条 ---------- */
+.timeline::before {
+  background: var(--paper-line);
+}
+.timeline .ev::before {
+  background: var(--seal) !important;
+  border-color: rgba(178, 58, 47, .16) !important;
+}
+.radar-ring {
+  stroke: var(--paper-line);
+}
+.radar-shape {
+  fill: rgba(31, 100, 145, .14) !important;
+  stroke: var(--indigo) !important;
+}
+
+/* 药丸形是「App」的形状，纸上是签条。返回键与页签改成小圆角的方签。 */
+.backbar .back {
+  border-radius: 7px;
+  padding: 7px 14px;
+}
+.pill-tabs {
+  border-radius: 8px;
+  padding: 3px;
+}
+.pill-tabs button {
+  border-radius: 6px;
+}
+
+/* ---------- 12. 正文改用宋体：整页立刻有「书」的样子 ---------- */
+/* 无衬线适合界面控件，不适合读书。正文、条目、引文换回衬线，
+   小号的辅助文字（.muted / .meta / 按钮里）保持无衬线，避免发虚。 */
+.subpage p,
+.subpage li,
+.wrap p,
+.card p,
+.node-body p,
+.cite,
+.bubble {
+  font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  line-height: 1.85;
+  letter-spacing: .2px;
+}
+/* 正文段落首行缩进两字，是纸面中文排版的基本礼貌（列表内的 p 不缩进） */
+.card > p,
+.node-body > p {
+  text-indent: 2em;
+}
+
+/* 章节目录的选中项：原来是墨绿残留，改成朱笔圈点的样子 */
+.node-btn.on {
+  background: rgba(178, 58, 47, .09) !important;
+  color: var(--seal-deep) !important;
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--seal);
+}
+.node-btn:hover {
+  background: rgba(126, 110, 80, .07) !important;
+}
+.lvl-2 {
+  color: var(--ink-2) !important;
+}
+
+/* ---------- 13. 抽屉 / 遮罩 / 提示 ---------- */
+.drawer {
+  background: #FBF8F0 !important;
+  border-left: 1px solid var(--paper-line) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: -20px 0 60px rgba(74, 58, 34, .18);
+}
+.overlay {
+  background: rgba(40, 32, 20, .34) !important;
+}
+.toast {
+  background: rgba(35, 31, 25, .94) !important;
+  border: 1px solid rgba(255, 255, 255, .10);
+  letter-spacing: .5px;
+}
+
+/* ---------- 13. 滚动条：一条墨痕 ---------- */
+::-webkit-scrollbar-thumb {
+  background: rgba(126, 110, 80, .28);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(126, 110, 80, .45);
+}
+
+/* ---------- 14. 页脚：书页收尾的一道双线 ---------- */
+footer {
+  border-top: 1px solid var(--paper-line);
+  color: var(--ink-3);
+  letter-spacing: 1px;
+}
+
+/* ---------- 15. 光斑改成「墨晕」 ---------- */
+@media (hover: hover) {
+  .is-lit {
+    background-image:
+      radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(31, 100, 145, .09), rgba(31, 100, 145, .03) 42%, transparent 70%),
+      var(--paper-fiber) !important;
+    outline: 1px solid rgba(31, 100, 145, .18);
+    outline-offset: -1px;
+    border-color: rgba(31, 100, 145, .26) !important;
+  }
+  .page-head.is-lit {
+    outline: none;
+    background-image:
+      radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(178, 58, 47, .07), transparent 64%),
+      linear-gradient(112deg, #FFFDF7 0%, #F9F4E7 58%, #F3EDDD 100%) !important;
+  }
+  /* 纸卡的悬浮：投影比玻璃时代更轻，抬起幅度更小，像纸被掀起一角 */
+  .card:hover,
+  .stat:hover {
+    box-shadow: 0 2px 4px rgba(74, 58, 34, .07), 0 16px 34px rgba(74, 58, 34, .10) !important;
+  }
+  .card.link:hover,
+  .stat:hover {
+    transform: translateY(-2px);
+  }
+  .card .card:hover {
+    transform: none;
+    box-shadow: 0 1px 2px rgba(74, 58, 34, .05), 0 8px 20px rgba(74, 58, 34, .07) !important;
+  }
+  .cite:hover {
+    border-left-color: var(--seal) !important;
+    background: linear-gradient(180deg, #FDF8EC, #F9EFDB) !important;
+  }
+}
+
+/* ---------- 17. 首页 / 我的：横幅由亮蓝改为靛蓝染纸 ---------- */
+/* 原来是三档亮蓝渐变 + 大面积蓝色投影，等于把「App 启动页」贴在纸上。
+   换成靛蓝染色纸：色更深、明度差更小，和朱砂也不打架。 */
+.banner,
+.me-hero {
+  background:
+    radial-gradient(560px 320px at 86% 12%, rgba(255, 255, 255, .13), transparent 64%),
+    radial-gradient(420px 280px at 14% 98%, rgba(0, 0, 0, .16), transparent 62%),
+    linear-gradient(126deg, #2E7FA8 0%, #1B5F8C 46%, #113954 100%) !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .12) inset,
+    0 2px 4px rgba(74, 58, 34, .06),
+    0 18px 44px rgba(18, 61, 92, .26) !important;
+}
+/* 横幅里的强调色：亮黄换成泥金 */
+.banner h1 span {
+  color: #E8C87C !important;
+}
+.banner-search {
+  background: #FFFCF5 !important;
+  border: 1px solid rgba(255, 255, 255, .6);
+  box-shadow: 0 8px 20px rgba(10, 40, 60, .22) !important;
+}
+.banner-search input {
+  color: var(--ink);
+}
+.banner-search input::placeholder {
+  color: var(--ink-3);
+}
+.banner-search svg {
+  stroke: var(--ink-3);
+}
+.banner-search button {
+  background: linear-gradient(180deg, #2C7CA9, #1B5479) !important;
+  color: #F4F9FC !important;
+}
+
+/* 首页八张功能卡：从玻璃片改成纸卡 */
+.portal-card {
+  background: linear-gradient(180deg, #FDFBF5, #FAF6EB) !important;
+  border: 1px solid var(--paper-line) !important;
+  box-shadow:
+    0 1px 0 #fff inset,
+    0 1px 2px rgba(74, 58, 34, .05),
+    0 10px 26px rgba(74, 58, 34, .07) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-radius: 22px;
+}
+.portal-card:hover {
+  background: linear-gradient(180deg, #FFFEF9, #FCF8EE) !important;
+  box-shadow:
+    0 1px 0 #fff inset,
+    0 2px 4px rgba(74, 58, 34, .06),
+    0 22px 42px rgba(74, 58, 34, .13) !important;
+  transform: translateY(-6px);
+}
+.portal-icon {
+  border-radius: 22px;
+  box-shadow: 0 8px 20px rgba(60, 50, 30, .20), inset 0 1px 0 rgba(255, 255, 255, .5) !important;
+}
+.card-step {
+  color: var(--seal) !important;
+  opacity: .68;
+  font-family: 'Noto Serif SC', serif;
+}
+.card-desc {
+  color: var(--ink-3) !important;
+}
+
+/* 更多入口：一条条小纸签 */
+.more-link {
+  background: rgba(255, 253, 246, .8) !important;
+  border: 1px solid var(--paper-line) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  color: var(--ink-2) !important;
+  border-radius: 6px !important;
+}
+.more-link:hover {
+  background: #FFFDF7 !important;
+  border-color: rgba(178, 58, 47, .30) !important;
+  color: var(--seal) !important;
+}
+
+/* ---------- 18. 小屏：印章缩小并贴边 ---------- */
+@media (max-width: 760px) {
+  .page-seal {
+    width: 40px;
+    height: 40px;
+    font-size: 20px;
+    border-radius: 4px;
+    margin-left: auto;
+  }
+  .page-head h1 {
+    letter-spacing: 2px;
+  }
+  .page-head h1::after {
+    letter-spacing: 3px !important;
+  }
+}
+
+/* ---------- 19. 尊重「减少动态效果」 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .page-seal {
+    animation: none !important;
+  }
+}

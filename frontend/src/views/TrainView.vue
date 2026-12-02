@@ -200,8 +200,8 @@ onMounted(load)
   gap: 16px;
   margin-bottom: 20px;
   padding: 16px 20px;
-  background: linear-gradient(120deg, rgba(10, 132, 255, 0.08), rgba(255, 255, 255, 0.6));
-  border: 1px solid rgba(10, 132, 255, 0.16);
+  background: linear-gradient(120deg, rgba(31, 100, 145, 0.08), rgba(255, 255, 255, 0.6));
+  border: 1px solid rgba(31, 100, 145, 0.16);
 }
 .intro-ic {
   width: 44px;
@@ -214,8 +214,8 @@ onMounted(load)
   font-size: 20px;
   font-weight: 700;
   color: #fff;
-  background: linear-gradient(135deg, #4fa8ff, #0a6fe8);
-  box-shadow: 0 8px 18px rgba(10, 110, 220, 0.22);
+  background: linear-gradient(135deg, #2c7ca9, #1b5479);
+  box-shadow: 0 8px 18px rgba(18, 61, 92, 0.22);
 }
 .bank-intro b { font-size: 15px; }
 .bank-intro p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; }
@@ -257,7 +257,7 @@ onMounted(load)
 .node-item:hover { background: var(--surface-2); }
 .node-item.active {
   background: var(--primary-soft);
-  border-color: rgba(10, 132, 255, 0.25);
+  border-color: rgba(31, 100, 145, 0.25);
   color: var(--primary-deep);
   font-weight: 700;
 }
@@ -267,7 +267,7 @@ onMounted(load)
   font-size: 11px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(10, 132, 255, 0.1);
+  background: rgba(31, 100, 145, 0.1);
   color: var(--primary-deep);
 }
 
@@ -307,9 +307,9 @@ onMounted(load)
   transition: all 0.16s;
 }
 .q-item:hover {
-  border-color: rgba(10, 132, 255, 0.35);
+  border-color: rgba(31, 100, 145, 0.35);
   background: rgba(255, 255, 255, 0.85);
-  box-shadow: 0 6px 16px rgba(10, 110, 220, 0.08);
+  box-shadow: 0 6px 16px rgba(18, 61, 92, 0.08);
 }
 .q-idx {
   flex: none;
@@ -350,7 +350,7 @@ onMounted(load)
   cursor: pointer;
   transition: all 0.15s;
 }
-.qtype-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(10, 110, 220, 0.12); }
+.qtype-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(18, 61, 92, 0.12); }
 .qtype-btn:disabled { opacity: 0.55; cursor: wait; }
 .qt-ic {
   width: 22px;
@@ -363,14 +363,14 @@ onMounted(load)
   font-weight: 700;
   color: #fff;
 }
-.qt-formula .qt-ic { background: linear-gradient(135deg, #4fa8ff, #0a6fe8); }
-.qt-herb .qt-ic { background: linear-gradient(135deg, #5fd3a6, #159e6c); }
-.qt-node .qt-ic { background: linear-gradient(135deg, #ffb340, #f07a00); }
-.qt-book .qt-ic { background: linear-gradient(135deg, #b18cff, #7145d6); }
-.qt-formula:hover { border-color: #0a6fe8; color: #0a6fe8; }
-.qt-herb:hover { border-color: #159e6c; color: #159e6c; }
-.qt-node:hover { border-color: #f07a00; color: #f07a00; }
-.qt-book:hover { border-color: #7145d6; color: #7145d6; }
+.qt-formula .qt-ic { background: linear-gradient(135deg, #2c7ca9, #1b5479); }
+.qt-herb .qt-ic { background: linear-gradient(135deg, #7fa98e, #33563f); }
+.qt-node .qt-ic { background: linear-gradient(135deg, #c09a4e, #8a6828); }
+.qt-book .qt-ic { background: linear-gradient(135deg, #8b819c, #433c55); }
+.qt-formula:hover { border-color: #1b5479; color: #1b5479; }
+.qt-herb:hover { border-color: #33563f; color: #33563f; }
+.qt-node:hover { border-color: #8a6828; color: #8a6828; }
+.qt-book:hover { border-color: #433c55; color: #433c55; }
 
 @media (max-width: 900px) {
   .bank-grid { grid-template-columns: 1fr; }

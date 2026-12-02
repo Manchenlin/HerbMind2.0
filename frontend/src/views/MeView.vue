@@ -163,42 +163,42 @@ const entries = computed(() => [
     to: '/me/favorites',
     name: '收藏夹',
     meta: `${shortcuts.value.favorites} 条收藏`,
-    color: 'linear-gradient(135deg,#4FA8FF,#0A6FE8)',
+    color: 'linear-gradient(150deg,#3A82A8,#1B4F6E)',
     paths: ['M12 4l2.4 5.2 5.6.8-4.1 3.9 1 5.6L12 16.8 7.1 19.5l1-5.6L4 10l5.6-.8Z']
   },
   {
     to: '/me/notes',
     name: '我的笔记',
     meta: `${shortcuts.value.notes} 条笔记`,
-    color: 'linear-gradient(135deg,#7D7AFF,#5E5CE6)',
+    color: 'linear-gradient(150deg,#6E6482,#433C55)',
     paths: ['M4 20h4l10-10-4-4L4 16v4Z', 'M14 6l4 4']
   },
   {
     to: '/me/wrong',
     name: '错题本',
     meta: `${shortcuts.value.wrong} 题待复习`,
-    color: 'linear-gradient(135deg,#FF7E9D,#D63B63)',
+    color: 'linear-gradient(150deg,#C0564A,#8E2A22)',
     paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'm9 9 6 6', 'm15 9-6 6']
   },
   {
     to: '/me/collection',
     name: '我的方证库',
     meta: '按方看掌握度',
-    color: 'linear-gradient(135deg,#34C759,#1E8E3E)',
+    color: 'linear-gradient(150deg,#5C8A6A,#33563F)',
     paths: ['M12 3 3 8l9 5 9-5-9-5Z', 'm3 13 9 5 9-5']
   },
   {
     to: '/me/path',
     name: '学习路径',
     meta: '下一步练什么',
-    color: 'linear-gradient(135deg,#FFB340,#FF7A00)',
+    color: 'linear-gradient(150deg,#C09A4E,#8A6828)',
     paths: ['M6 3v18', 'M6 4h9l-2 4 2 4H6']
   },
   {
     to: '/discuss',
     name: '讨论区',
     meta: '方证辨疑',
-    color: 'linear-gradient(135deg,#2FC6C6,#119A9A)',
+    color: 'linear-gradient(150deg,#8A7F63,#5A5240)',
     paths: ['M4 5h16v11H9l-5 4V5Z', 'M8 9h8', 'M8 12h5']
   }
 ])
@@ -281,8 +281,8 @@ onMounted(load)
   padding: clamp(26px, 3.4vw, 42px) clamp(24px, 3.6vw, 52px);
   border-radius: 28px;
   color: #fff;
-  background: linear-gradient(120deg, #1E9BF0 0%, #0A84FF 52%, #0060DF 100%);
-  box-shadow: 0 22px 54px rgba(10, 110, 220, 0.32);
+  background: linear-gradient(120deg, #2E7FA8 0%, #1F6491 52%, #123D5C 100%);
+  box-shadow: 0 22px 54px rgba(18, 61, 92, 0.32);
 }
 
 .me-hero::before {
@@ -338,9 +338,9 @@ onMounted(load)
   font-family: 'Noto Serif SC', serif;
   font-weight: 800;
   font-size: 32px;
-  color: #0A6FE8;
-  background: linear-gradient(160deg, #ffffff, #DCEBFF);
-  box-shadow: 0 12px 26px rgba(4, 48, 110, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  color: #1B5479;
+  background: linear-gradient(160deg, #FFFDF7, #F1EAD9);
+  box-shadow: 0 12px 26px rgba(74, 58, 34, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .me-identity h1 {
@@ -376,9 +376,9 @@ onMounted(load)
 }
 
 .me-btn.solid {
-  color: #0A6FE8;
+  color: #1B5479;
   background: #fff;
-  box-shadow: 0 10px 24px rgba(4, 48, 110, 0.22);
+  box-shadow: 0 10px 24px rgba(74, 58, 34, 0.22);
 }
 
 .me-btn.solid:hover {
@@ -450,7 +450,7 @@ onMounted(load)
   width: 5px;
   height: 24px;
   border-radius: 3px;
-  background: linear-gradient(180deg, #3AA0FF, #0A6FE8);
+  background: linear-gradient(180deg, #2C7CA9, #1B5479);
 }
 
 .sec-head h2 {
@@ -484,14 +484,14 @@ onMounted(load)
   border: 1px solid rgba(255, 255, 255, 0.9);
   -webkit-backdrop-filter: saturate(170%) blur(22px);
   backdrop-filter: saturate(170%) blur(22px);
-  box-shadow: 0 14px 34px rgba(10, 110, 220, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  box-shadow: 0 14px 34px rgba(18, 61, 92, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   transition: transform 0.22s var(--ease), box-shadow 0.22s var(--ease), background 0.22s var(--ease);
 }
 
 .sc-card:hover {
   transform: translateY(-6px);
   background: rgba(255, 255, 255, 0.92);
-  box-shadow: 0 24px 48px rgba(10, 110, 220, 0.24), inset 0 1px 0 rgba(255, 255, 255, 1);
+  box-shadow: 0 24px 48px rgba(18, 61, 92, 0.24), inset 0 1px 0 rgba(255, 255, 255, 1);
 }
 
 .sc-icon {
@@ -501,7 +501,7 @@ onMounted(load)
   display: grid;
   place-items: center;
   margin-bottom: 10px;
-  box-shadow: 0 10px 22px rgba(10, 110, 220, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: 0 10px 22px rgba(18, 61, 92, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 .sc-icon svg {
@@ -541,7 +541,7 @@ onMounted(load)
   border: 1px solid rgba(255, 255, 255, 0.9);
   -webkit-backdrop-filter: saturate(170%) blur(22px);
   backdrop-filter: saturate(170%) blur(22px);
-  box-shadow: 0 14px 34px rgba(10, 110, 220, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  box-shadow: 0 14px 34px rgba(18, 61, 92, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
 .panel-head {
@@ -577,10 +577,10 @@ onMounted(load)
 }
 
 .radar-shape {
-  fill: rgba(10, 132, 255, 0.18);
-  stroke: #0A84FF;
+  fill: rgba(31, 100, 145, 0.18);
+  stroke: #1F6491;
   stroke-width: 2;
-  filter: drop-shadow(0 8px 16px rgba(10, 110, 220, 0.18));
+  filter: drop-shadow(0 8px 16px rgba(18, 61, 92, 0.18));
 }
 
 .panel-link {
@@ -651,7 +651,7 @@ onMounted(load)
   height: 11px;
   background: #fff;
   border: 3px solid var(--primary);
-  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.12);
+  box-shadow: 0 0 0 4px rgba(31, 100, 145, 0.12);
 }
 
 .ev-time {

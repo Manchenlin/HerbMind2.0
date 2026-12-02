@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { mountPageSeals } from '@/utils/seal'
 
 /**
  * 完整页面清单（对齐 03 信息架构）。
@@ -269,6 +270,7 @@ router.beforeEach(startProgress)
 router.afterEach(() => {
   document.title = 'HerbMind 本草心智'
   document.body.classList.add('loaded')
+  mountPageSeals()
   endProgress()
 })
 

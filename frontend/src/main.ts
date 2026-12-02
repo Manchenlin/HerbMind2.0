@@ -4,6 +4,8 @@ import { createPinia } from 'pinia'
 import './styles/theme.css'
 // 动效层：页面进入编排、页头流光、卡片跟随光标的高光（在 theme 之后加载）
 import './styles/motion.css'
+// 纸墨层：宣纸底 + 纸卡 + 朱砂，负责材质与配色，必须最后加载才能压住前两层的玻璃皮肤
+import './styles/paper.css'
 import App from './App.vue'
 import router from './router'
 import { initMotion } from './utils/motion'

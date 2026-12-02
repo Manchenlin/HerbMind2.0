@@ -95,52 +95,42 @@
   to   { scale: 1 1; opacity: 1; }
 }
 @keyframes hm-bar-glow {
-  0%, 100% { box-shadow: 0 5px 16px rgba(10,132,255,.38), 0 0 0 4px rgba(10,132,255,.10); }
-  50%      { box-shadow: 0 6px 24px rgba(10,132,255,.62), 0 0 0 7px rgba(10,132,255,.15); }
+  0%, 100% { box-shadow: 0 3px 10px rgba(178,58,47,.26), 0 0 0 3px rgba(178,58,47,.06); }
+  50%      { box-shadow: 0 4px 16px rgba(178,58,47,.40), 0 0 0 6px rgba(178,58,47,.10); }
 }
 
-/* 一道光每隔几秒从横幅上掠过，光带里带一点淡蓝药色 */
+/* 纸不该发光。这里不扫蓝光，只让一团极淡的暖白从纸面缓过，像光在纸上走 */
 .page-head::before {
   content: "";
   position: absolute; inset: 0; z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(150px 150px at 22% 34%, rgba(94,186,255,.30), transparent 70%),
-    radial-gradient(190px 190px at 74% 72%, rgba(150,215,255,.26), transparent 70%),
-    linear-gradient(105deg,
-      transparent 28%,
-      rgba(255,255,255,.72) 44%,
-      rgba(186,224,255,.55) 51%,
-      transparent 66%);
+    radial-gradient(220px 130px at 24% 42%, rgba(255,252,240,.85), transparent 72%),
+    linear-gradient(104deg,
+      transparent 34%,
+      rgba(255,255,255,.55) 47%,
+      rgba(255,250,236,.42) 53%,
+      transparent 68%);
   translate: -130% 0;
-  animation: hm-sheen 9.5s var(--ease) 1.8s infinite;
+  animation: hm-sheen 13s var(--ease) 2s infinite;
 }
 @keyframes hm-sheen {
   0%        { translate: -130% 0; opacity: 0; }
-  6%        { opacity: .9; }
-  40%, 100% { translate: 130% 0; opacity: 0; }
+  10%       { opacity: .75; }
+  52%, 100% { translate: 130% 0; opacity: 0; }
 }
 
-/* 光标移进横幅时，右侧同心圆轻轻扩一圈（用独立的 scale 属性，不打断呼吸动画） */
-.page-head::after { transition: scale .45s var(--ease), opacity .3s var(--ease); }
-.page-head:hover::after { scale: 1.12; opacity: 1; }
-
-/* 标题：蓝色墨迹缓慢流淌 */
+/* 标题：墨色极缓地由浓转淡再回浓，像笔锋上的余墨在动 */
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
   .page-head h1 {
     background-image: linear-gradient(100deg,
-      #0060DF 0%, #0060DF 42%, #3AA0FF 50%, #0060DF 58%, #0060DF 100%);
-    background-size: 240% 100%;
+      #231F19 0%, #231F19 40%, #6E6454 50%, #231F19 60%, #231F19 100%);
+    background-size: 260% 100%;
     background-repeat: no-repeat;
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: hm-title-flow 9s linear 1.2s infinite;
-  }
-  .page-head h1::after {
-    /* 副标继承 text-fill-color，会被一起裁成透明，这里要还回去 */
-    -webkit-text-fill-color: var(--primary);
-    background: none;
+    animation: hm-title-flow 12s linear 1.4s infinite;
   }
 }
 @keyframes hm-title-flow {
@@ -148,23 +138,14 @@
   to   { background-position: -60% 0; }
 }
 
-/* 右侧同心圆：轻轻呼吸，避免死板 */
-.page-head::after {
-  animation: hm-ring 7s ease-in-out infinite;
-}
-@keyframes hm-ring {
-  0%, 100% { opacity: .8;  transform: translateY(-50%) scale(1); }
-  50%      { opacity: 1;   transform: translateY(-50%) scale(1.045); }
-}
-
 /* ---------- 3. 卡片：跟随光标的高光 + 悬浮抬升 ---------- */
 @media (hover: hover) {
   .is-lit {
     background-image:
       radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%),
-        rgba(10,132,255,.18), rgba(10,132,255,.06) 40%, transparent 68%) !important;
+        rgba(31,100,145,.18), rgba(31,100,145,.06) 40%, transparent 68%) !important;
     /* 一圈极细的蓝色描边：光斑之外再给一个「被选中」的清晰边界 */
-    outline: 1px solid rgba(10,132,255,.26);
+    outline: 1px solid rgba(31,100,145,.26);
     outline-offset: -1px;
     border-color: rgba(255,255,255,.95) !important;
     transition: background-image .25s var(--ease),
@@ -176,7 +157,7 @@
   /* 大卡片：投影加深；只有「可点」的卡片才抬起，避免整块阅读区跟着晃 */
   .card:hover,
   .stat:hover {
-    box-shadow: 0 20px 46px rgba(4,48,110,.2), inset 0 1px 0 rgba(255,255,255,.75);
+    box-shadow: 0 20px 46px rgba(74,58,34,.2), inset 0 1px 0 rgba(255,255,255,.75);
   }
   .card.link:hover,
   .stat:hover {
@@ -185,14 +166,14 @@
   /* 嵌套卡片不跟着浮，避免「盒子里面的盒子在飞」 */
   .card .card:hover {
     transform: none;
-    box-shadow: 0 12px 30px rgba(4,48,110,.16), inset 0 1px 0 rgba(255,255,255,.7);
+    box-shadow: 0 12px 30px rgba(74,58,34,.16), inset 0 1px 0 rgba(255,255,255,.7);
   }
   /* 页头的底色是多层渐变，高光要叠在原渐变之上，不能整层替换；描边会和白边打架，去掉 */
   .page-head.is-lit {
     outline: none;
     background-image:
-      radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(10,132,255,.18), transparent 62%),
-      radial-gradient(560px 180px at 94% 0%, rgba(10,132,255,.16), transparent 62%),
+      radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(31,100,145,.18), transparent 62%),
+      radial-gradient(560px 180px at 94% 0%, rgba(31,100,145,.16), transparent 62%),
       linear-gradient(118deg, rgba(255,255,255,.9), rgba(255,255,255,.58)) !important;
   }
   .card,
@@ -214,7 +195,7 @@
   }
   .rowitem:hover .thumb {
     transform: rotate(-4deg) scale(1.06);
-    box-shadow: 0 8px 18px rgba(10,132,255,.22);
+    box-shadow: 0 6px 16px rgba(178,58,47,.20);
   }
 
   /* 引用条：左侧金线变蓝并微微前移 */
@@ -235,7 +216,7 @@
   }
   .chip.clickable:hover {
     transform: translateY(-1px);
-    box-shadow: 0 6px 16px rgba(10,132,255,.18);
+    box-shadow: 0 4px 12px rgba(126,110,80,.18);
   }
   .chip.clickable:active { transform: scale(.95); }
 
@@ -265,7 +246,7 @@
   .portal-icon { transition: transform .3s var(--ease), box-shadow .3s var(--ease); }
   .portal-card:hover .portal-icon {
     transform: translateY(-4px) rotate(-4deg) scale(1.05);
-    box-shadow: 0 20px 38px rgba(10,110,220,.36), inset 0 1px 0 rgba(255,255,255,.5);
+    box-shadow: 0 18px 34px rgba(18,61,92,.30), inset 0 1px 0 rgba(255,255,255,.5);
   }
 }
 
@@ -327,20 +308,14 @@
 }
 .backbar .back:hover span { transform: translateX(-3px); }
 
-/* ---------- 5. 统计数字：蓝色流光数字 ---------- */
+/* ---------- 5. 统计数字：靛青墨色，不再流光溢彩 ---------- */
 @supports ((-webkit-background-clip: text) or (background-clip: text)) {
   .subpage .stat .n {
-    background-image: linear-gradient(115deg, #0060DF 0%, #3AA0FF 45%, #0060DF 75%);
-    background-size: 220% 100%;
+    background-image: linear-gradient(180deg, #123D5C 0%, #1F6491 70%, #2C7CA9 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: hm-num-flow 7s linear infinite;
   }
-}
-@keyframes hm-num-flow {
-  from { background-position: 0 0; }
-  to   { background-position: 220% 0; }
 }
 
 /* ---------- 6. 阅读区、代码块等细节 ---------- */
@@ -353,9 +328,9 @@
 
 /* 键盘可达性：统一的聚焦环（不影响鼠标操作） */
 :where(a, button, .chip, .node-btn):focus-visible {
-  outline: 2px solid rgba(10,132,255,.75);
+  outline: 2px solid rgba(31,100,145,.65);
   outline-offset: 3px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
 
 /* ---------- 7. 降级：尊重系统「减少动态效果」 ---------- */

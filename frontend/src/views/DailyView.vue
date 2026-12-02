@@ -205,7 +205,7 @@ function shuffle() {
 
 .d-sec {
   padding: 16px 0;
-  border-top: 1px solid rgba(10, 132, 255, 0.08);
+  border-top: 1px solid rgba(31, 100, 145, 0.08);
 }
 .d-label {
   font-size: 12px;
@@ -229,8 +229,8 @@ function shuffle() {
 .herb {
   padding: 5px 14px;
   border-radius: 999px;
-  background: rgba(10, 132, 255, 0.07);
-  border: 1px solid rgba(10, 132, 255, 0.1);
+  background: rgba(31, 100, 145, 0.07);
+  border: 1px solid rgba(31, 100, 145, 0.1);
   font-family: 'Noto Serif SC', 'Songti SC', Georgia, serif;
   font-size: 15px;
   letter-spacing: 1px;
@@ -244,13 +244,13 @@ function shuffle() {
   padding: 11px 14px;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.55);
-  border: 1px solid rgba(10, 132, 255, 0.1);
+  border: 1px solid rgba(31, 100, 145, 0.1);
   margin-bottom: 8px;
   transition: background 0.16s var(--ease), border-color 0.16s var(--ease);
 }
 .case-row:hover {
   background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(10, 132, 255, 0.3);
+  border-color: rgba(31, 100, 145, 0.3);
 }
 .case-body {
   display: flex;
@@ -280,7 +280,7 @@ function shuffle() {
   display: flex;
   gap: 12px;
   padding-top: 18px;
-  border-top: 1px solid rgba(10, 132, 255, 0.08);
+  border-top: 1px solid rgba(31, 100, 145, 0.08);
 }
 
 /* ---------- 往日 ---------- */
