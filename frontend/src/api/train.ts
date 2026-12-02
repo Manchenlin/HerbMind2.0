@@ -7,13 +7,25 @@ import request from './request'
  * 题面接口**不返回方名**（先思后看），答案在提交后的 refText 里揭晓。
  */
 
-export interface NodeOption {
-  /** book_node.id —— 练习单元的 ref */
+/** 题库里的一道题（一道方剂一道题） */
+export interface BankQuestion {
   id: string
   title: string
-  /** 该单元的方证数 = 可出的题数 */
+  /** 症象摘要 */
+  symptom: string
+  /** 可用题型 code */
+  types: string[]
+}
+
+export interface NodeOption {
+  /** book_node.id —— 章节 ref */
+  id: string
+  title: string
+  /** 该章节的题数 */
   formulaCount: number
   practiced: boolean
+  /** 本章节下的每一道题 */
+  questions: BankQuestion[]
 }
 
 export interface BookOption {
@@ -40,6 +52,13 @@ export interface TrainOptions {
   recent: RecentItem[]
 }
 
+export interface ChoiceOption {
+  /** 选项键：A/B/C/D */
+  key: string
+  /** 选项文本（方名） */
+  text: string
+}
+
 export interface PracticeQuestion {
   sessionId: string
   index: number
@@ -54,7 +73,23 @@ export interface PracticeQuestion {
   signs: string
   /** 审题提示（不含答案） */
   hint: string
+  /** 题型：formula=辨方 / herb=组成 / node=归章 / book=归书 */
+  questionType?: string
+  /** 题干提问文本 */
+  stem?: string
+  /** 题面给定信息（非辨方题用） */
+  given?: string
+  /** 选项（已打乱） */
+  options?: ChoiceOption[]
 }
+
+/** 四类选择题题型 */
+export const QUESTION_TYPES = [
+  { code: 'formula', label: '辨方题', desc: '据症象选方剂', icon: '方' },
+  { code: 'herb', label: '组成题', desc: '据方名选药味', icon: '药' },
+  { code: 'node', label: '归章题', desc: '据方名选章节', icon: '章' },
+  { code: 'book', label: '归书题', desc: '据方名选经典', icon: '经' }
+] as const
 
 export interface HerbItem {
   herb: string
@@ -64,9 +99,12 @@ export interface HerbItem {
 
 export interface SubmitAnswerReq {
   sessionId: string
-  syndrome: string
-  treatment: string
-  prescription: HerbItem[]
+  /** 选择题：选中选项的方名文本 */
+  choice?: string
+  /** 兼容原主观题 */
+  syndrome?: string
+  treatment?: string
+  prescription?: HerbItem[]
 }
 
 export interface AnswerScore {
@@ -79,8 +117,14 @@ export interface AnswerScore {
   miss: string[]
   extra: string[]
   refText: string
-  /** rule = 确定性规则评分；agent = 大模型语义评分 */
+  /** rule = 确定性规则评分；agent = 语义评分；choice = 选择题 */
   scoredBy: string
+  /** 选择题：是否答对 */
+  correct?: boolean
+  /** 选择题：正确答案方名 */
+  correctAnswer?: string
+  /** 选择题：结构化解析 */
+  analysis?: string
 }
 
 /** 练习台选项：可练的书 / 单元 / 模式 + 最近练习 */
@@ -88,10 +132,10 @@ export function getTrainOptions() {
   return request.get<unknown, TrainOptions>('/biz/train/options')
 }
 
-/** 开练习会话并取题面。formulaId 给定时固定出那道题（盲盒「我也答一遍」用） */
-export function startSession(nodeRef: string, mode: string, formulaId?: string) {
+/** 开练习会话并取题面。qtype 为题型 code，formulaId 给定时固定出该章节的某一道题 */
+export function startSession(nodeRef: string, qtype: string, formulaId?: string) {
   return request.post<unknown, PracticeQuestion>('/biz/train/session', null, {
-    params: formulaId ? { nodeRef, mode, formulaId } : { nodeRef, mode }
+    params: formulaId ? { nodeRef, mode: qtype, formulaId } : { nodeRef, mode: qtype }
   })
 }
 

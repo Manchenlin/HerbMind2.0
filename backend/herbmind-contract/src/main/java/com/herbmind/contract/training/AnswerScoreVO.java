@@ -36,8 +36,41 @@ public class AnswerScoreVO {
     /** 原著对照文本（提交后才揭晓） */
     private String refText;
 
-    /** rule / agent —— 前端据此提示评分来源 */
+    /** rule / agent / choice —— 前端据此提示评分来源 */
     private String scoredBy;
+
+    /** 选择题：是否答对 */
+    private Boolean correct;
+
+    /** 选择题：正确答案文本（方名） */
+    private String correctAnswer;
+
+    /** 选择题：结构化解析（证候辨析 + 治法 + 方义） */
+    private String analysis;
+
+    public Boolean getCorrect() {
+        return correct;
+    }
+
+    public void setCorrect(Boolean correct) {
+        this.correct = correct;
+    }
+
+    public String getCorrectAnswer() {
+        return correctAnswer;
+    }
+
+    public void setCorrectAnswer(String correctAnswer) {
+        this.correctAnswer = correctAnswer;
+    }
+
+    public String getAnalysis() {
+        return analysis;
+    }
+
+    public void setAnalysis(String analysis) {
+        this.analysis = analysis;
+    }
 
     public String getAnswerId() {
         return answerId;

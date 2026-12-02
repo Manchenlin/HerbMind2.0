@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,8 +38,9 @@ import com.herbmind.svc.training.mapper.PracticeStatMapper;
 @Service
 public class PracticeService {
 
-    private static final List<String> MODES = List.of("先思后看", "仅辨证", "仅方剂");
-    private static final String DEFAULT_MODE = "先思后看";
+    /** 四类选择题题型（mode 字段直接存题型 code，向前兼容旧的中文模式值）。 */
+    private static final List<String> Q_TYPES = List.of("formula", "herb", "node", "book");
+    private static final String DEFAULT_QTYPE = "formula";
 
     /** 低于这个分数进错题本 */
     private static final int WRONG_BOOK_THRESHOLD = 60;
@@ -69,12 +71,32 @@ public class PracticeService {
                 continue;
             }
             bookTitles.putIfAbsent(bookId, str(n.get("bookTitle")));
-            grouped.computeIfAbsent(bookId, k -> new ArrayList<>()).add(
-                    new TrainOptionsVO.NodeOption(
-                            str(n.get("nodeId")),
-                            str(n.get("nodeTitle")),
-                            intOf(n.get("formulaCount")),
-                            practiced.contains(str(n.get("nodeId")))));
+            String nodeId = str(n.get("nodeId"));
+            TrainOptionsVO.NodeOption node = new TrainOptionsVO.NodeOption(
+                    nodeId, str(n.get("nodeTitle")), intOf(n.get("formulaCount")),
+                    practiced.contains(nodeId));
+            // 按章节罗列每一道题，供前端逐题选题型作答
+            List<TrainOptionsVO.BankQuestion> qs = new ArrayList<>();
+            for (Map<String, Object> f : mapper.bankQuestions(nodeId)) {
+                String formulaId = str(f.get("formulaId"));
+                List<String> types = new ArrayList<>();
+                if (formulaId != null) {
+                    for (String t : Q_TYPES) {
+                        // 组成题要有有效药味才出得出来
+                        if ("herb".equals(t) && intOf(f.get("herbCount")) < 1) {
+                            continue;
+                        }
+                        types.add(t);
+                    }
+                }
+                qs.add(new TrainOptionsVO.BankQuestion(
+                        formulaId,
+                        str(f.get("formulaName")),
+                        trim(str(f.get("symptoms")), 90),
+                        types));
+            }
+            node.setQuestions(qs);
+            grouped.computeIfAbsent(bookId, k -> new ArrayList<>()).add(node);
         }
 
         List<TrainOptionsVO.BookOption> books = new ArrayList<>(bookTitles.size());
@@ -85,7 +107,7 @@ public class PracticeService {
 
         TrainOptionsVO vo = new TrainOptionsVO();
         vo.setBooks(books);
-        vo.setModes(MODES);
+        vo.setModes(Q_TYPES);
         vo.setRecent(buildRecent(userId));
         return vo;
     }
@@ -115,25 +137,27 @@ public class PracticeService {
     }
 
     /**
-     * @param formulaId 指定出哪个方（盲盒「我也答一遍」用）。
-     *                  为空则在该单元里随机 —— 正常练习不该每次都是同一题。
+     * @param formulaId 指定出哪道题（题库里点某一题时用）。为空则在该单元里随机。
+     * @param mode      题型 code：formula=辨方 / herb=组成 / node=归章 / book=归书。
+     *                  旧的中文模式值一律按默认辨方题处理，保持兼容。
      */
     @Transactional
     public PracticeQuestionVO start(String userId, String nodeRef, String mode, String formulaId) {
         if (nodeRef == null || nodeRef.isBlank()) {
             throw new IllegalArgumentException("请先选择练习内容");
         }
-        String useMode = MODES.contains(mode) ? mode : DEFAULT_MODE;
+        String qtype = Q_TYPES.contains(mode) ? mode : DEFAULT_QTYPE;
 
         List<Map<String, Object>> questions = mapper.nodeQuestions(nodeRef);
         if (questions.isEmpty()) {
-            throw new IllegalArgumentException("该单元暂无可练的方证，换一个单元试试");
+            throw new IllegalArgumentException("该章节暂无可练的题，换一个章节试试");
         }
         Map<String, Object> q = pick(questions, formulaId);
 
         String pickedFormulaId = str(q.get("formulaId"));
         String sessionId = newSessionId(pickedFormulaId);
-        mapper.insertSession(sessionId, userId, nodeRef, useMode);
+        // mode 字段存题型 code —— 提交时据此判分，不改表结构
+        mapper.insertSession(sessionId, userId, nodeRef, qtype);
 
         PracticeQuestionVO vo = new PracticeQuestionVO();
         vo.setSessionId(sessionId);
@@ -146,7 +170,134 @@ public class PracticeService {
         vo.setSymptoms(trim(str(q.get("symptoms")), 260));
         vo.setSigns(trim(str(q.get("signs")), 160));
         vo.setHint(buildHint(str(q.get("symptoms"))));
+        vo.setQuestionType(qtype);
+
+        switch (qtype) {
+            case "herb" -> buildHerbQuestion(vo, pickedFormulaId, str(q.get("formulaName")));
+            case "node" -> buildNodeQuestion(vo, str(q.get("formulaName")), str(q.get("nodeTitle")),
+                    str(q.get("bookId")));
+            case "book" -> buildBookQuestion(vo, str(q.get("formulaName")), str(q.get("bookTitle")));
+            default -> buildFormulaQuestion(vo, str(q.get("formulaName")), pickedFormulaId,
+                    str(q.get("bookId")));
+        }
         return vo;
+    }
+
+    /** 辨方题：症象 → 选方名 */
+    private void buildFormulaQuestion(PracticeQuestionVO vo, String formulaName,
+                                      String formulaId, String bookId) {
+        vo.setStem("根据上面的症象与舌脉，本案最宜选用哪首方剂？");
+        vo.setOptions(buildOptions(formulaName, formulaId, bookId));
+    }
+
+    /** 组成题：给方名 → 选本方的一味组成药 */
+    private void buildHerbQuestion(PracticeQuestionVO vo, String formulaId, String formulaName) {
+        vo.setGiven("方剂：" + (formulaName == null ? "" : formulaName));
+        vo.setStem("下列哪味药是「" + (formulaName == null ? "" : formulaName) + "」的组成药物？");
+        vo.setHint("从本方的药物组成里找，干扰项多为其它方的药味。");
+        List<String> herbs = new ArrayList<>();
+        for (Map<String, Object> h : mapper.formulaHerbs(formulaId)) {
+            String name = str(h.get("herb"));
+            if (name != null && !name.isBlank()) {
+                herbs.add(name.trim());
+            }
+        }
+        if (herbs.isEmpty()) {
+            throw new IllegalArgumentException("这道题没有录入药物组成，换一道题或选其它题型");
+        }
+        String correct = herbs.get(0);
+        List<String> distractors = new ArrayList<>();
+        if (correct != null) {
+            for (Map<String, Object> r : mapper.distractorHerbs(formulaId, correct, 12)) {
+                String n = str(r.get("herb"));
+                if (n != null && !n.isBlank()) {
+                    distractors.add(n.trim());
+                }
+            }
+        }
+        vo.setOptions(makeOptions(correct, distractors));
+    }
+
+    /** 归章题：给方名 → 选所属章节 */
+    private void buildNodeQuestion(PracticeQuestionVO vo, String formulaName,
+                                   String nodeTitle, String bookId) {
+        vo.setGiven("方剂：" + (formulaName == null ? "" : formulaName)
+                + (vo.getSymptoms() == null ? "" : "；症见 " + vo.getSymptoms()));
+        vo.setStem("「" + (formulaName == null ? "" : formulaName) + "」属于下列哪一章节？");
+        vo.setHint("回想该方在经典目录里的归属。");
+        List<String> distractors = new ArrayList<>();
+        for (Map<String, Object> r : mapper.distractorNodes(nodeTitle == null ? "" : nodeTitle,
+                bookId == null ? "" : bookId, 12)) {
+            String n = str(r.get("nodeTitle"));
+            if (n != null && !n.isBlank()) {
+                distractors.add(n.trim());
+            }
+        }
+        vo.setOptions(makeOptions(nodeTitle, distractors));
+    }
+
+    /** 归书题：给方名 → 选出自哪部经典 */
+    private void buildBookQuestion(PracticeQuestionVO vo, String formulaName, String bookTitle) {
+        vo.setGiven("方剂：" + (formulaName == null ? "" : formulaName));
+        vo.setStem("「" + (formulaName == null ? "" : formulaName) + "」出自下列哪部经典？");
+        vo.setHint("从三部经典的出处判断。");
+        List<String> distractors = new ArrayList<>();
+        for (Map<String, Object> r : mapper.allBooks()) {
+            String t = str(r.get("bookTitle"));
+            if (t != null && !t.isBlank() && !t.equals(bookTitle)) {
+                distractors.add(t.trim());
+            }
+        }
+        vo.setOptions(makeOptions(bookTitle, distractors));
+    }
+
+    /**
+     * 生成单选题选项：正确答案 + 最多 3 个干扰方名，去重后整体打乱。
+     * 选项只给方名文本，正确与否由服务端在 submit() 用 sessionId 反解的 formulaId 判定，
+     * 前端拿不到答案索引，避免「看选项定位答案」。
+     */
+    private List<PracticeQuestionVO.ChoiceOption> buildOptions(String correctName,
+                                                                String correctId,
+                                                                String bookId) {
+        List<String> distractors = new ArrayList<>();
+        for (Map<String, Object> r : mapper.distractorFormulas(correctId, bookId, 16)) {
+            String n = str(r.get("formulaName"));
+            if (n != null && !n.isBlank()) {
+                distractors.add(n.trim());
+            }
+        }
+        return makeOptions(correctName, distractors);
+    }
+
+    /** 通用选项生成：正确答案 + 干扰项去重，最多 4 个，整体打乱后标 A/B/C/D。 */
+    private static List<PracticeQuestionVO.ChoiceOption> makeOptions(String correct,
+                                                                     List<String> distractors) {
+        List<PracticeQuestionVO.ChoiceOption> opts = new ArrayList<>();
+        if (correct == null || correct.isBlank()) {
+            return opts;
+        }
+        List<String> names = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        names.add(correct.trim());
+        seen.add(correct.trim());
+        for (String raw : distractors) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String t = raw.trim();
+            if (seen.add(t)) {
+                names.add(t);
+                if (names.size() == 4) {
+                    break;
+                }
+            }
+        }
+        Collections.shuffle(names, ThreadLocalRandom.current());
+        String[] keys = {"A", "B", "C", "D"};
+        for (int i = 0; i < names.size(); i++) {
+            opts.add(new PracticeQuestionVO.ChoiceOption(keys[i], names.get(i)));
+        }
+        return opts;
     }
 
     /** 指定了方就出那道题；指定的方不在本单元里则退回随机（不让盲盒变成"抽到就报错"）。 */
@@ -209,7 +360,35 @@ public class PracticeService {
             throw new IllegalArgumentException("找不到本题的标准答案，请重新开始练习");
         }
 
-        // ---- 确定性评分 ----
+        String formulaName = str(std.get("formulaName"));
+        String nodeTitle = str(std.get("nodeTitle"));
+        String symptoms = str(std.get("symptoms"));
+        String efficacy = str(std.get("efficacy"));
+
+        // ---- 选择题判分：提交的是选中选项文本，正确答案按题型从会话与题库反解 ----
+        if (req.getChoice() != null && !req.getChoice().isBlank()) {
+            String qtype = str(session.get("mode"));
+            if (!Q_TYPES.contains(qtype)) {
+                qtype = DEFAULT_QTYPE; // 兼容旧会话与盲盒会话
+            }
+            String correct = switch (qtype) {
+                case "herb" -> {
+                    String first = null;
+                    for (Map<String, Object> h : mapper.formulaHerbs(formulaId)) {
+                        first = str(h.get("herb"));
+                        break;
+                    }
+                    yield first;
+                }
+                case "node" -> str(std.get("nodeTitle"));
+                case "book" -> str(std.get("bookTitle"));
+                default -> formulaName;
+            };
+            return submitChoice(userId, req, session, nodeId, formulaId,
+                    formulaName, nodeTitle, symptoms, efficacy, qtype, correct);
+        }
+
+        // ---- 兼容：原主观题评分 ----
         List<String> stdHerbs = new ArrayList<>();
         for (Map<String, Object> h : mapper.formulaHerbs(formulaId)) {
             String name = str(h.get("herb"));
@@ -227,11 +406,6 @@ public class PracticeService {
         }
 
         RuleScorer.HerbDiff diff = RuleScorer.compareHerbs(stdHerbs, userHerbs);
-
-        String formulaName = str(std.get("formulaName"));
-        String nodeTitle = str(std.get("nodeTitle"));
-        String symptoms = str(std.get("symptoms"));
-        String efficacy = str(std.get("efficacy"));
 
         // 辨证的参考文本 = 目录节点标题 + 方名 + 症状描述
         String syndromeRef = join(nodeTitle, formulaName, symptoms);
@@ -268,6 +442,110 @@ public class PracticeService {
         vo.setRefText(buildRefText(formulaName, nodeTitle, efficacy, stdHerbs, formulaId));
         vo.setScoredBy("rule");
         return vo;
+    }
+
+    /**
+     * 选择题判分 + 落库。正确与否按「选中方名 == 标准方名」判定，
+     * 与选项在题面里的顺序无关（前端拿不到答案索引，无法投机）。
+     * 复用主观题的落库表与错题本口径，保证最近练习/报告/错题本链路不变。
+     */
+    private AnswerScoreVO submitChoice(String userId, SubmitAnswerReq req,
+                                       Map<String, Object> session, String nodeId, String formulaId,
+                                       String formulaName, String nodeTitle, String symptoms,
+                                       String efficacy, String qtype, String correctText) {
+        String chosen = req.getChoice().trim();
+        boolean correct = chosen.equals(correctText == null ? "" : correctText.trim());
+
+        List<String> stdHerbs = new ArrayList<>();
+        for (Map<String, Object> h : mapper.formulaHerbs(formulaId)) {
+            String name = str(h.get("herb"));
+            if (name != null && !name.isBlank()) {
+                stdHerbs.add(name);
+            }
+        }
+
+        int total = correct ? 100 : 0;
+        List<String> hit = correct ? List.of(correctText == null ? "" : correctText) : List.of();
+        List<String> miss = correct ? List.of() : List.of(correctText == null ? "" : correctText);
+        List<String> extra = correct ? List.of() : List.of(chosen);
+
+        String answerId = "a_" + shortId();
+        mapper.insertAnswer(answerId, req.getSessionId(), chosen, "", "[]");
+        mapper.insertScore("sc_" + shortId(), answerId, total, total, total, total,
+                toJson(hit), toJson(miss), toJson(extra));
+        mapper.updateDuration(req.getSessionId(), userId, elapsedMs(session));
+        mapper.insertRecord(userId, req.getSessionId(), nodeId, chosen, correct);
+        if (!correct && nodeId != null) {
+            mapper.upsertWrongBook(userId, nodeId, total);
+        }
+
+        AnswerScoreVO vo = new AnswerScoreVO();
+        vo.setAnswerId(answerId);
+        vo.setTotal(total);
+        vo.setSyndromeScore(total);
+        vo.setFormulaScore(total);
+        vo.setTreatmentScore(total);
+        vo.setHit(hit);
+        vo.setMiss(miss);
+        vo.setExtra(extra);
+        vo.setCorrect(correct);
+        vo.setCorrectAnswer(correctText);
+        vo.setAnalysis(buildAnalysis(qtype, formulaName, nodeTitle,
+                str(session.get("bookTitle")), symptoms, efficacy, stdHerbs));
+        vo.setRefText(buildRefText(formulaName, nodeTitle, efficacy, stdHerbs, formulaId));
+        vo.setScoredBy("choice:" + qtype);
+        return vo;
+    }
+
+    /** 按题型生成解析：辨方题讲辨证，组成/归章/归书题先点明考点再给完整对照。 */
+    private String buildAnalysis(String qtype, String formulaName, String nodeTitle,
+                                 String bookTitle, String symptoms, String efficacy,
+                                 List<String> herbs) {
+        if (!DEFAULT_QTYPE.equals(qtype)) {
+            StringBuilder head = new StringBuilder();
+            String point = switch (qtype) {
+                case "herb" -> "【考点】本方的药物组成。";
+                case "node" -> "【考点】本方在经典目录中的章节归属。";
+                case "book" -> "【考点】本方的经典出处。";
+                default -> "【考点】";
+            };
+            head.append(point);
+            if (formulaName != null) {
+                head.append("\n【本方】").append(formulaName);
+            }
+            if ("node".equals(qtype) && nodeTitle != null) {
+                head.append(" —— ").append(nodeTitle);
+            }
+            if ("book".equals(qtype) && bookTitle != null) {
+                head.append(" —— ").append(bookTitle);
+            }
+            if (!herbs.isEmpty()) {
+                head.append("\n【组成】").append(String.join("、", herbs));
+            }
+            if (symptoms != null && !symptoms.isBlank()) {
+                head.append("\n【主治】").append(trim(symptoms, 100));
+            }
+            return head.toString();
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("【辨证】");
+        if (nodeTitle != null && !nodeTitle.isBlank()) {
+            sb.append("本例属「").append(nodeTitle).append("」");
+        }
+        if (symptoms != null && !symptoms.isBlank()) {
+            sb.append("，症见 ").append(trim(symptoms, 120));
+        }
+        sb.append("。\n【治法】");
+        sb.append(efficacy != null && !efficacy.isBlank() ? trim(efficacy, 80) : "详见原著条文。");
+        sb.append("\n【方义】");
+        if (formulaName != null) {
+            sb.append("方用").append(formulaName);
+        }
+        if (!herbs.isEmpty()) {
+            sb.append("，由 ").append(String.join("、", herbs)).append(" 组成");
+        }
+        sb.append("，与本例证候相对应。");
+        return sb.toString();
     }
 
     /**

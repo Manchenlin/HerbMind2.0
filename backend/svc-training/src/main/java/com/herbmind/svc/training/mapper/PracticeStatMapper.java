@@ -55,13 +55,29 @@ public interface PracticeStatMapper {
             FROM book_node n
             JOIN book        b ON b.id = n.book_id
             JOIN formula     f ON f.node_id = n.id
-            JOIN formula_herb h ON h.formula_id = f.id
-                 AND h.herb_name !~ '[汤见：:（）()]' AND LENGTH(h.herb_name) BETWEEN 1 AND 6
             GROUP BY n.book_id, b.title, n.id, n.title
             ORDER BY n.book_id,
                      CAST(SUBSTRING(n.id FROM '[0-9]+') AS INTEGER)
             """)
     List<Map<String, Object>> practiceNodes();
+
+    /**
+     * 题库：某章节下的每一道题（一道方剂一道题）。
+     * 与 nodeQuestions 的区别：这里不关联案例、不过滤药味脏数据那么严，
+     * 因为是"按章节罗列题目"的目录，不是"随机出题"。
+     */
+    @Select("""
+            SELECT f.id            AS "formulaId",
+                   f.name          AS "formulaName",
+                   f.syndrome_text AS symptoms,
+                   (SELECT COUNT(*) FROM formula_herb h
+                     WHERE h.formula_id = f.id
+                       AND LENGTH(h.herb_name) BETWEEN 2 AND 6)::int AS "herbCount"
+            FROM formula f
+            WHERE f.node_id = #{nodeId}
+            ORDER BY f.id
+            """)
+    List<Map<String, Object>> bankQuestions(@Param("nodeId") String nodeId);
 
     /** 用户练过的节点 ID（去重）。 */
     @Select("""
@@ -123,7 +139,7 @@ public interface PracticeStatMapper {
                     WHERE r.user_id = #{userId} AND r.unit_ref = n.id)
               AND EXISTS (SELECT 1 FROM formula_herb h
                           WHERE h.formula_id = f.id
-                            AND h.herb_name !~ '[汤见：:（）()]'
+                            AND h.herb_name !~ '[()]'
                             AND LENGTH(h.herb_name) BETWEEN 1 AND 6)
             GROUP BY n.id, n.title, b.title, n.book_id
             ORDER BY (EXISTS (
@@ -191,7 +207,9 @@ public interface PracticeStatMapper {
                    f.efficacy      AS efficacy,
                    c.id            AS "caseId",
                    c.syndrome_text AS signs,
+                   n.id            AS "nodeId",
                    n.title         AS "nodeTitle",
+                   b.id            AS "bookId",
                    b.title         AS "bookTitle"
             FROM formula f
             JOIN book_node n ON n.id = f.node_id
@@ -204,10 +222,6 @@ public interface PracticeStatMapper {
                     LIMIT 1
             ) c ON TRUE
             WHERE f.node_id = #{nodeId}
-              AND EXISTS (SELECT 1 FROM formula_herb h
-                          WHERE h.formula_id = f.id
-                            AND h.herb_name !~ '[汤见：:（）()]'
-                            AND LENGTH(h.herb_name) BETWEEN 1 AND 6)
             ORDER BY f.id
             """)
     List<Map<String, Object>> nodeQuestions(@Param("nodeId") String nodeId);
@@ -217,7 +231,7 @@ public interface PracticeStatMapper {
             SELECT herb_name AS herb, dose, unit, seq
             FROM formula_herb
             WHERE formula_id = #{formulaId}
-              AND herb_name !~ '[汤见：:（）()]'
+              AND herb_name !~ '[()]'
               AND LENGTH(herb_name) BETWEEN 1 AND 6
             ORDER BY seq
             """)
@@ -229,7 +243,9 @@ public interface PracticeStatMapper {
                    f.name          AS "formulaName",
                    f.syndrome_text AS symptoms,
                    f.efficacy      AS efficacy,
+                   n.id            AS "nodeId",
                    n.title         AS "nodeTitle",
+                   b.id            AS "bookId",
                    b.title         AS "bookTitle"
             FROM formula f
             LEFT JOIN book_node n ON n.id = f.node_id
@@ -237,6 +253,78 @@ public interface PracticeStatMapper {
             WHERE f.id = #{formulaId}
             """)
     Map<String, Object> formulaDetail(@Param("formulaId") String formulaId);
+
+    /**
+     * 选择题干扰项：随机取若干“别的方名”。
+     * 优先同一本书（同类方更贴近、有区分度），不足再用全库补齐。
+     * 剔除：正确答案本身、空名、方名交叉引用脏数据、以及 browser 展示过长的名字。
+     */
+    @Select("""
+            SELECT f.name AS "formulaName"
+            FROM formula f
+            LEFT JOIN book_node n ON n.id = f.node_id
+            WHERE f.id <> #{correctId}
+              AND f.name IS NOT NULL
+              AND LENGTH(f.name) BETWEEN 2 AND 10
+              AND f.name !~ '[()]'
+            ORDER BY (n.book_id = #{bookId}) DESC, random()
+            LIMIT #{limit}
+            """)
+    List<Map<String, Object>> distractorFormulas(@Param("correctId") String correctId,
+                                                 @Param("bookId") String bookId,
+                                                 @Param("limit") int limit);
+
+    /** 归章题干扰项：同一本书里的其它章节标题（更有区分度），不足再跨书补。 */
+    @Select("""
+            SELECT t."nodeTitle"
+            FROM (
+                SELECT DISTINCT n.title AS "nodeTitle", (n.book_id = #{bookId}) AS same
+                FROM book_node n
+                WHERE n.id <> #{correctId} AND n.title IS NOT NULL
+            ) t
+            ORDER BY t.same DESC, random()
+            LIMIT #{limit}
+            """)
+    List<Map<String, Object>> distractorNodes(@Param("correctId") String correctId,
+                                              @Param("bookId") String bookId,
+                                              @Param("limit") int limit);
+
+    /** 归书题干扰项：其它经典的书名。 */
+    @Select("""
+            SELECT b.title AS "bookTitle"
+            FROM book b
+            WHERE b.id <> #{correctId} AND b.title IS NOT NULL
+            LIMIT #{limit}
+            """)
+    List<Map<String, Object>> distractorBooks(@Param("correctId") String correctId,
+                                              @Param("limit") int limit);
+
+    /**
+     * 组成题干扰项：其它方剂的药味名。
+     * 排除本题正确药味，同样过滤"方名交叉引用"那种脏数据。
+     */
+    @Select("""
+            SELECT h.herb AS herb
+            FROM (
+                SELECT DISTINCT h.herb_name AS herb
+                FROM formula_herb h
+                WHERE h.formula_id <> #{formulaId}
+                  AND h.herb_name <> #{correctHerb}
+                  AND h.herb_name !~ '[()]'
+                  AND LENGTH(h.herb_name) BETWEEN 2 AND 6
+            ) h
+            ORDER BY random()
+            LIMIT #{limit}
+            """)
+    List<Map<String, Object>> distractorHerbs(@Param("formulaId") String formulaId,
+                                              @Param("correctHerb") String correctHerb,
+                                              @Param("limit") int limit);
+
+    /** 经典清单（归书题正确项 + 干扰项来源）。 */
+    @Select("""
+            SELECT id AS "bookId", title AS "bookTitle" FROM book ORDER BY id
+            """)
+    List<Map<String, Object>> allBooks();
 
     // ---------------- 落库 ----------------
 

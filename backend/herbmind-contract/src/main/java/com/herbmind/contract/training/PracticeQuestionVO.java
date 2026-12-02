@@ -36,6 +36,84 @@ public class PracticeQuestionVO {
     /** 审题提示：由症状里挑关键词生成，不含答案 */
     private String hint;
 
+    /** 题型：choice=单选题（默认）；其余保留兼容 */
+    private String questionType;
+
+    /** 题干：选择题的提问文本，如「本案最宜选用何方？」 */
+    private String stem;
+
+    /**
+     * 题面给定信息（非辨方题用）：如组成题给方名、归章题给方名。
+     * 辨方题为空，前端改显示 symptoms/signs。
+     */
+    private String given;
+
+    /** 选项列表（单选题），顺序已打乱；correctIndex 在服务端内部判定，不下发 */
+    private List<ChoiceOption> options;
+
+    public static class ChoiceOption {
+        /** 选项键：A/B/C/D */
+        private String key;
+        /** 选项文本（方名） */
+        private String text;
+
+        public ChoiceOption() {
+        }
+
+        public ChoiceOption(String key, String text) {
+            this.key = key;
+            this.text = text;
+        }
+
+        public String getKey() {
+            return key;
+        }
+
+        public void setKey(String key) {
+            this.key = key;
+        }
+
+        public String getText() {
+            return text;
+        }
+
+        public void setText(String text) {
+            this.text = text;
+        }
+    }
+
+    public String getQuestionType() {
+        return questionType;
+    }
+
+    public void setQuestionType(String questionType) {
+        this.questionType = questionType;
+    }
+
+    public String getStem() {
+        return stem;
+    }
+
+    public void setStem(String stem) {
+        this.stem = stem;
+    }
+
+    public String getGiven() {
+        return given;
+    }
+
+    public void setGiven(String given) {
+        this.given = given;
+    }
+
+    public List<ChoiceOption> getOptions() {
+        return options;
+    }
+
+    public void setOptions(List<ChoiceOption> options) {
+        this.options = options;
+    }
+
     public String getSessionId() {
         return sessionId;
     }

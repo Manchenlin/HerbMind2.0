@@ -100,6 +100,9 @@ public class TrainOptionsVO {
         /** 是否练过（前端给个「已练」标记） */
         private Boolean practiced;
 
+        /** 本章节下的每一道题（一道方剂 = 一道题），可分别选题型作答 */
+        private List<BankQuestion> questions;
+
         public NodeOption() {
         }
 
@@ -108,6 +111,14 @@ public class TrainOptionsVO {
             this.title = title;
             this.formulaCount = formulaCount;
             this.practiced = practiced;
+        }
+
+        public List<BankQuestion> getQuestions() {
+            return questions;
+        }
+
+        public void setQuestions(List<BankQuestion> questions) {
+            this.questions = questions;
         }
 
         public String getId() {
@@ -140,6 +151,64 @@ public class TrainOptionsVO {
 
         public void setPracticed(Boolean practiced) {
             this.practiced = practiced;
+        }
+    }
+
+    /** 题库里的一道题（每首方剂一道）。 */
+    public static class BankQuestion {
+
+        /** formula.id，出题时作为 formulaId 传入 */
+        private String id;
+
+        /** 方名 */
+        private String title;
+
+        /** 症象摘要（列表里让用户先看到题面） */
+        private String symptom;
+
+        /** 可用的题型列表：辨方 / 组成 / 归章 / 归书 */
+        private List<String> types;
+
+        public BankQuestion() {
+        }
+
+        public BankQuestion(String id, String title, String symptom, List<String> types) {
+            this.id = id;
+            this.title = title;
+            this.symptom = symptom;
+            this.types = types;
+        }
+
+        public String getId() {
+            return id;
+        }
+
+        public void setId(String id) {
+            this.id = id;
+        }
+
+        public String getTitle() {
+            return title;
+        }
+
+        public void setTitle(String title) {
+            this.title = title;
+        }
+
+        public String getSymptom() {
+            return symptom;
+        }
+
+        public void setSymptom(String symptom) {
+            this.symptom = symptom;
+        }
+
+        public List<String> getTypes() {
+            return types;
+        }
+
+        public void setTypes(List<String> types) {
+            this.types = types;
         }
     }
 

@@ -1,11 +1,11 @@
 <template>
   <div class="page-head">
     <span class="ph-bar"></span>
-    <h1>练习台 · 先思后看</h1>
+    <h1>选择题练习 · 按章节</h1>
   </div>
 
   <div v-if="loading" class="card">
-    <p class="muted">正在加载练习内容…</p>
+    <p class="muted">正在加载题库…</p>
   </div>
 
   <div v-else-if="error" class="card">
@@ -14,132 +14,96 @@
   </div>
 
   <template v-else>
-    <!-- 三种练法 -->
-    <div class="grid cols-3" style="margin-bottom: 26px">
-      <div class="card link" style="cursor: pointer" @click="start">
-        <span class="tile t1">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 6c-2-1.5-5-2-9-1v13c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Z" />
-            <path d="M12 6v13" />
-          </svg>
-        </span>
-        <h3 style="margin: 8px 0 4px">按方证单元练习</h3>
-        <p class="muted">选经典与方证类，按单元出题，先思后看。</p>
+    <div class="bank-intro card">
+      <span class="intro-ic">题</span>
+      <div>
+        <b>按经典 · 章节逐题练习</b>
+        <p class="muted">
+          共 {{ bookCount }} 部经典、{{ nodeCount }} 个章节、{{ questionCount }} 道题。
+          每道题可选四种题型：辨方、组成、归章、归书，提交后即看解析。
+        </p>
       </div>
-      <RouterLink class="card link" to="/train/blindbox">
-        <span class="tile t2">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
-            <circle cx="9" cy="11" r="1.1" /><circle cx="15" cy="11" r="1.1" /><circle cx="12" cy="15" r="1.1" />
-          </svg>
-        </span>
-        <h3 style="margin: 8px 0 4px">案例盲盒</h3>
-        <p class="muted">随机抽一个医案，先答再看。</p>
-      </RouterLink>
-      <RouterLink class="card link" to="/train/recite">
-        <span class="tile t3">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M7 3h7l4 4v14H7V3Z" /><path d="M14 3v4h4" /><path d="M10 12h6" /><path d="M10 16h4" />
-          </svg>
-        </span>
-        <h3 style="margin: 8px 0 4px">背诵打卡</h3>
-        <p class="muted">条文默写 + 间隔重复。</p>
-      </RouterLink>
     </div>
 
-    <div class="grid cols-2">
-      <!-- 选择练习内容 -->
-      <section class="card">
-        <h3 style="margin-bottom: 12px">选择练习内容</h3>
-
-        <div class="pick">
-          <div class="muted">经典</div>
-          <div class="chips">
-            <span
-              v-for="b in books"
-              :key="b.id"
-              class="chip clickable"
-              :class="{ sel: b.id === bookId }"
-              @click="selectBook(b.id)"
-            >
-              {{ b.title }}
-            </span>
-          </div>
-        </div>
-
-        <div class="pick">
-          <div class="muted">方证类</div>
-          <div class="chips">
-            <span
-              v-for="n in nodes"
+    <div class="bank-grid">
+      <!-- 左栏：经典 → 章节 -->
+      <aside class="card side">
+        <h3 style="margin-bottom: 12px">经典 / 章节</h3>
+        <div v-for="b in books" :key="b.id" class="book-group">
+          <div class="book-title">{{ b.title }}</div>
+          <div class="node-list">
+            <button
+              v-for="n in b.nodes"
               :key="n.id"
-              class="chip clickable"
-              :class="{ sel: n.id === nodeId }"
-              @click="nodeId = n.id"
+              class="node-item"
+              :class="{ active: n.id === nodeId }"
+              @click="selectNode(b.id, n.id)"
             >
-              {{ n.title }}
-              <em v-if="n.practiced" class="tick">已练</em>
-            </span>
-          </div>
-          <p v-if="!nodes.length" class="muted" style="font-size: 13px; margin-top: 6px">
-            该经典下还没有可练的方证单元。
-          </p>
-        </div>
-
-        <div class="pick">
-          <div class="muted">模式</div>
-          <div class="chips">
-            <span
-              v-for="m in modes"
-              :key="m"
-              class="chip clickable"
-              :class="{ sel: m === mode }"
-              @click="mode = m"
-            >
-              {{ m }}
-            </span>
+              <span class="node-name">{{ n.title }}</span>
+              <span class="node-count">{{ n.questions?.length ?? n.formulaCount }}</span>
+            </button>
           </div>
         </div>
+      </aside>
 
-        <button
-          class="btn primary"
-          style="margin-top: 16px"
-          :disabled="!nodeId || starting"
-          @click="start"
-        >
-          {{ starting ? '正在出题…' : `开始练习（${currentNode?.formulaCount ?? 0} 题）` }}
-        </button>
-        <p v-if="startError" class="muted" style="color: #a32d2d; margin-top: 10px">
-          {{ startError }}
-        </p>
-      </section>
+      <!-- 右栏：本章节的每一道题 -->
+      <section class="card main">
+        <template v-if="currentNode">
+          <div class="main-head">
+            <div>
+              <h3>{{ currentNode.title }}</h3>
+              <p class="muted" style="font-size: 13px">
+                {{ currentBook?.title }} · 共 {{ questions.length }} 道题
+              </p>
+            </div>
+            <div class="type-filter">
+              <button
+                v-for="t in QUESTION_TYPES"
+                :key="t.code"
+                class="type-chip"
+                :class="{ on: filter === t.code }"
+                @click="filter = filter === t.code ? '' : t.code"
+              >
+                {{ t.label }}
+              </button>
+            </div>
+          </div>
 
-      <!-- 最近练习 -->
-      <section class="card">
-        <h3 style="margin-bottom: 12px">最近练习</h3>
+          <div v-if="!questions.length" class="muted" style="padding: 30px 0; text-align: center">
+            该章节暂无题目。
+          </div>
 
-        <div v-if="recent.length" class="stagger" style="display: grid; gap: 10px">
-          <div v-for="r in recent" :key="r.sessionId" class="rowitem">
-            <span class="thumb">{{ r.score ?? '—' }}</span>
-            <div style="flex: 1">
-              <b>{{ r.nodeTitle }}</b>
-              <div class="muted">
-                {{ r.time }} · {{ r.mode }}
-                <template v-if="r.score !== null"> · 得分 {{ r.score }}</template>
-                <template v-if="r.durationSeconds > 0"> · 用时 {{ dur(r.durationSeconds) }}</template>
-                <template v-if="r.inWrongBook"> · 已加入错题本</template>
+          <div v-else class="q-list">
+            <div v-for="(q, i) in questions" :key="q.id" class="q-item">
+              <div class="q-idx">{{ String(i + 1).padStart(2, '0') }}</div>
+              <div class="q-body">
+                <div class="q-title">{{ q.title }}</div>
+                <div class="q-symptom">{{ q.symptom || '（该方未录入症象，仍可练组成 / 归章 / 归书题）' }}</div>
+                <div class="q-types">
+                  <button
+                    v-for="t in availableTypes(q)"
+                    :key="t.code"
+                    class="qtype-btn"
+                    :class="[`qt-${t.code}`]"
+                    :disabled="starting === `${q.id}:${t.code}`"
+                    @click="start(q, t.code)"
+                  >
+                    <span class="qt-ic">{{ t.icon }}</span>
+                    {{ starting === `${q.id}:${t.code}` ? '出题…' : t.label }}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div v-else class="muted" style="font-size: 13.5px">
-          还没有练习记录。选一个单元，做第一道题。
-        </div>
+          <p v-if="startError" class="muted" style="color: #a32d2d; margin-top: 12px">
+            {{ startError }}
+          </p>
+        </template>
 
-        <RouterLink class="btn ghost sm" style="margin-top: 12px" to="/me/profile">
-          查看学习档案 →
-        </RouterLink>
+        <div v-else class="muted" style="padding: 40px 0; text-align: center">
+          请从左侧选择一个章节。
+        </div>
       </section>
     </div>
   </template>
@@ -148,39 +112,51 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getTrainOptions, startSession, type TrainOptions } from '@/api/train'
+import {
+  getTrainOptions,
+  startSession,
+  QUESTION_TYPES,
+  type TrainOptions,
+  type BankQuestion
+} from '@/api/train'
 
 const router = useRouter()
 
 const data = ref<TrainOptions | null>(null)
 const loading = ref(true)
 const error = ref('')
-
 const bookId = ref('')
 const nodeId = ref('')
-const mode = ref('先思后看')
-
-const starting = ref(false)
+const filter = ref('')
+const starting = ref('')
 const startError = ref('')
 
 const books = computed(() => data.value?.books ?? [])
-const modes = computed(() => data.value?.modes ?? ['先思后看'])
-const recent = computed(() => data.value?.recent ?? [])
+const currentBook = computed(() => books.value.find((b) => b.id === bookId.value))
+const currentNode = computed(() => currentBook.value?.nodes.find((n) => n.id === nodeId.value))
 
-/** 当前选中经典下的可练单元 */
-const nodes = computed(() => books.value.find((b) => b.id === bookId.value)?.nodes ?? [])
-const currentNode = computed(() => nodes.value.find((n) => n.id === nodeId.value))
+const bookCount = computed(() => books.value.length)
+const nodeCount = computed(() => books.value.reduce((s, b) => s + b.nodes.length, 0))
+const questionCount = computed(() =>
+  books.value.reduce(
+    (s, b) => s + b.nodes.reduce((t, n) => t + (n.questions?.length ?? n.formulaCount), 0),
+    0
+  )
+)
 
-function selectBook(id: string) {
-  bookId.value = id
-  nodeId.value = books.value.find((b) => b.id === id)?.nodes[0]?.id ?? ''
+const questions = computed(() => {
+  const list = currentNode.value?.questions ?? []
+  return filter.value ? list.filter((q) => q.types.includes(filter.value)) : list
+})
+
+function availableTypes(q: BankQuestion) {
+  return QUESTION_TYPES.filter((t) => q.types.includes(t.code))
 }
 
-function dur(seconds: number) {
-  if (!seconds) return '0″'
-  const m = Math.floor(seconds / 60)
-  const s = seconds % 60
-  return m > 0 ? `${m}′${String(s).padStart(2, '0')}″` : `${s}″`
+function selectNode(bid: string, nid: string) {
+  bookId.value = bid
+  nodeId.value = nid
+  startError.value = ''
 }
 
 async function load() {
@@ -189,10 +165,8 @@ async function load() {
   try {
     const res = await getTrainOptions()
     data.value = res
-    mode.value = res.modes?.[0] ?? '先思后看'
-    if (res.books?.length) {
-      selectBook(res.books[0].id)
-    }
+    const first = res.books?.find((b) => b.nodes?.length)
+    if (first) selectNode(first.id, first.nodes[0].id)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败，请稍后重试'
   } finally {
@@ -200,19 +174,19 @@ async function load() {
   }
 }
 
-async function start() {
+async function start(q: BankQuestion, qtype: string) {
   if (!nodeId.value || starting.value) return
-  starting.value = true
+  const key = `${q.id}:${qtype}`
+  starting.value = key
   startError.value = ''
   try {
-    const q = await startSession(nodeId.value, mode.value)
-    // 题面交给答题页；刷新后仍可读（sessionStorage），避免重复开会话
-    sessionStorage.setItem('hm_question', JSON.stringify(q))
-    router.push(`/train/session/${q.sessionId}`)
+    const question = await startSession(nodeId.value, qtype, q.id)
+    sessionStorage.setItem('hm_question', JSON.stringify(question))
+    router.push(`/train/session/${question.sessionId}`)
   } catch (e) {
-    startError.value = e instanceof Error ? e.message : '出题失败，请换个单元试试'
+    startError.value = e instanceof Error ? e.message : '出题失败，请稍后再试'
   } finally {
-    starting.value = false
+    starting.value = ''
   }
 }
 
@@ -220,60 +194,186 @@ onMounted(load)
 </script>
 
 <style scoped>
-.pick {
-  margin-bottom: 14px;
-}
-
-.pick .muted {
-  margin-bottom: 6px;
-}
-
-.chips {
+.bank-intro {
   display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding: 16px 20px;
+  background: linear-gradient(120deg, rgba(10, 132, 255, 0.08), rgba(255, 255, 255, 0.6));
+  border: 1px solid rgba(10, 132, 255, 0.16);
+}
+.intro-ic {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-family: 'Noto Serif SC', serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #4fa8ff, #0a6fe8);
+  box-shadow: 0 8px 18px rgba(10, 110, 220, 0.22);
+}
+.bank-intro b { font-size: 15px; }
+.bank-intro p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; }
+
+.bank-grid {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+.side { padding: 16px; max-height: 76vh; overflow-y: auto; }
+.main { padding: 18px 20px; }
+
+.book-group { margin-bottom: 16px; }
+.book-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary-deep);
+  margin-bottom: 8px;
+  padding-left: 2px;
+}
+.node-list { display: grid; gap: 4px; }
+.node-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
-}
-
-.chip.clickable {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
   cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+  transition: all 0.15s;
 }
-
-.chip .tick {
-  font-style: normal;
-  font-size: 10px;
-  margin-left: 4px;
-  padding: 0 4px;
-  border-radius: 4px;
+.node-item:hover { background: var(--surface-2); }
+.node-item.active {
   background: var(--primary-soft);
+  border-color: rgba(10, 132, 255, 0.25);
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+.node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-count {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(10, 132, 255, 0.1);
   color: var(--primary-deep);
 }
 
-@media (max-width: 900px) {
-  .grid.cols-2,
-  .grid.cols-3 {
-    grid-template-columns: 1fr;
-  }
+.main-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
-/* 三种练法的图标：和首页门户同一套圆角渐变块，替代原来的 emoji */
-.tile {
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+.main-head h3 { font-size: 17px; }
+.type-filter { display: flex; gap: 6px; flex-wrap: wrap; }
+.type-chip {
+  padding: 5px 11px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.type-chip:hover { border-color: var(--primary); color: var(--primary-deep); }
+.type-chip.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+
+.q-list { display: grid; gap: 10px; }
+.q-item {
+  display: flex;
+  gap: 14px;
+  padding: 14px 15px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.5);
+  transition: all 0.16s;
+}
+.q-item:hover {
+  border-color: rgba(10, 132, 255, 0.35);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 16px rgba(10, 110, 220, 0.08);
+}
+.q-idx {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
+  font-family: 'Noto Serif SC', serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--primary-deep);
+  background: var(--primary-soft);
+}
+.q-body { flex: 1; min-width: 0; }
+.q-title { font-size: 15px; font-weight: 700; margin-bottom: 3px; }
+.q-symptom {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.6;
   margin-bottom: 10px;
-  box-shadow: 0 8px 18px rgba(10, 110, 220, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-.tile svg {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: #fff;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.q-types { display: flex; gap: 7px; flex-wrap: wrap; }
+.qtype-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.15s;
 }
-.t1 { background: linear-gradient(135deg, #4fa8ff, #0a6fe8); }
-.t2 { background: linear-gradient(135deg, #ff7e9d, #d63b63); }
-.t3 { background: linear-gradient(135deg, #ffb340, #ff7a00); }
+.qtype-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(10, 110, 220, 0.12); }
+.qtype-btn:disabled { opacity: 0.55; cursor: wait; }
+.qt-ic {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-family: 'Noto Serif SC', serif;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+}
+.qt-formula .qt-ic { background: linear-gradient(135deg, #4fa8ff, #0a6fe8); }
+.qt-herb .qt-ic { background: linear-gradient(135deg, #5fd3a6, #159e6c); }
+.qt-node .qt-ic { background: linear-gradient(135deg, #ffb340, #f07a00); }
+.qt-book .qt-ic { background: linear-gradient(135deg, #b18cff, #7145d6); }
+.qt-formula:hover { border-color: #0a6fe8; color: #0a6fe8; }
+.qt-herb:hover { border-color: #159e6c; color: #159e6c; }
+.qt-node:hover { border-color: #f07a00; color: #f07a00; }
+.qt-book:hover { border-color: #7145d6; color: #7145d6; }
+
+@media (max-width: 900px) {
+  .bank-grid { grid-template-columns: 1fr; }
+  .side { max-height: 260px; }
+}
 </style>

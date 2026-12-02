@@ -18,6 +18,17 @@ public class SubmitAnswerReq {
     /** 药味 + 剂量 */
     private List<HerbItem> prescription;
 
+    /** 选择题：用户所选选项的 key（A/B/C/D）；与 syndrome/prescription 二选一 */
+    private String choice;
+
+    public String getChoice() {
+        return choice;
+    }
+
+    public void setChoice(String choice) {
+        this.choice = choice;
+    }
+
     public String getSessionId() {
         return sessionId;
     }

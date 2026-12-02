@@ -22,72 +22,70 @@
 
     <div class="grid" style="grid-template-columns: 1fr 300px">
       <section>
-        <!-- 题面（无方名） -->
+        <!-- 题面：辨方题给症象/舌脉，其余题型给方名等已知信息 -->
         <div class="card" style="margin-bottom: 16px">
-          <h3 style="margin-bottom: 10px">案例原文</h3>
-          <p><b>症象：</b>{{ question.symptoms || '（该案例未录入症状描述）' }}</p>
-          <p v-if="question.signs" style="margin-top: 8px"><b>舌脉：</b>{{ question.signs }}</p>
+          <div class="qtype-badge" :class="`qt-${question.questionType || 'formula'}`">
+            {{ typeLabel }}
+          </div>
+          <h3 style="margin-bottom: 10px">
+            {{ question.questionType === 'formula' ? '案例原文' : '题干信息' }}
+          </h3>
+          <template v-if="question.questionType === 'formula' || !question.questionType">
+            <p><b>症象：</b>{{ question.symptoms || '（该案例未录入症状描述）' }}</p>
+            <p v-if="question.signs" style="margin-top: 8px"><b>舌脉：</b>{{ question.signs }}</p>
+          </template>
+          <div v-else class="given-box">{{ question.given || '—' }}</div>
+          <p class="stem-line">{{ question.stem }}</p>
         </div>
 
-        <!-- 作答区 -->
+        <!-- 单选题作答区 -->
         <div v-if="!score" class="card">
-          <h3 style="margin-bottom: 4px">请作答（先思后看）</h3>
+          <h3 style="margin-bottom: 4px">请选择答案</h3>
           <p class="muted" style="margin-bottom: 16px">
-            先写出辨证、治法与处方，提交后才揭晓原著答案并评分。
+            单项选择。提交后揭晓正确答案与解析。
           </p>
 
-          <div style="margin-bottom: 14px">
-            <div class="muted" style="margin-bottom: 6px">① 辨证（证候判断）</div>
-            <input
-              v-model="form.syndrome"
-              class="input"
-              placeholder="如：太阳伤寒表实证（风寒束表）"
-            />
+          <div class="options">
+            <button
+              v-for="opt in question.options || []"
+              :key="opt.key"
+              type="button"
+              class="option"
+              :class="{ picked: picked === opt.key }"
+              @click="picked = opt.key"
+            >
+              <span class="opt-key">{{ opt.key }}</span>
+              <span class="opt-text">{{ opt.text }}</span>
+              <span class="opt-check">{{ picked === opt.key ? '●' : '' }}</span>
+            </button>
           </div>
-
-          <div style="margin-bottom: 14px">
-            <div class="muted" style="margin-bottom: 6px">② 立法 · 治法</div>
-            <input v-model="form.treatment" class="input" placeholder="如：辛温解表，宣肺平喘" />
-          </div>
-
-          <div style="margin-bottom: 14px">
-            <div class="muted" style="margin-bottom: 6px">③ 处方（药味 + 剂量）</div>
-            <textarea
-              v-model="form.prescription"
-              class="input"
-              rows="3"
-              placeholder="如：麻黄 9g、桂枝 6g、杏仁 9g、炙甘草 3g"
-            />
-            <p class="muted" style="font-size: 12px; margin-top: 4px">
-              用「、」或逗号分隔，剂量可省略。
-            </p>
-          </div>
+          <p v-if="!question.options?.length" class="muted" style="color: #a32d2d; margin-top: 10px">
+            本题暂无可用选项，请回练习台换一题重试。
+          </p>
 
           <p v-if="submitError" class="muted" style="color: #a32d2d; margin-bottom: 10px">
             {{ submitError }}
           </p>
 
-          <div style="display: flex; gap: 10px; flex-wrap: wrap">
-            <button class="btn primary" :disabled="submitting" @click="submit">
-              {{ submitting ? '评分中…' : '提交并评分' }}
+          <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px">
+            <button class="btn primary" :disabled="submitting || !picked" @click="submit">
+              {{ submitting ? '评分中…' : '提交答案' }}
             </button>
-            <!--
-              不做「直接看答案」按钮：标准答案只能由评分接口返回，
-              在前端点一下就把答案编出来属于假功能。想看答案就提交（可以只填辨证）。
-            -->
             <RouterLink class="btn ghost" to="/train">跳过本题</RouterLink>
           </div>
         </div>
 
-        <!-- 评分结果 -->
-        <div v-else class="card">
+        <!-- 评分结果（选择题解析） -->
+        <div v-else class="card result-card">
           <div class="score-head">
-            <div class="score-num">{{ score.total }}</div>
+            <div class="score-num" :class="score.correct ? 'ok' : 'no'">
+              {{ score.correct ? '✓' : '✕' }}
+            </div>
             <div>
-              <h3 style="margin-bottom: 2px">本题得分</h3>
+              <h3 style="margin-bottom: 2px">{{ score.correct ? '回答正确' : '回答错误' }}</h3>
               <div class="muted" style="font-size: 13px">
-                辨证 {{ score.syndromeScore }} · 方剂 {{ score.formulaScore }} · 治法
-                {{ score.treatmentScore }}
+                <template v-if="score.correct">本题得分 {{ score.total }}</template>
+                <template v-else>你选的是「{{ pickedText }}」，正确答案见下方</template>
               </div>
             </div>
             <span style="flex: 1"></span>
@@ -97,45 +95,22 @@
             <RouterLink class="btn ghost sm" to="/train">再练一题</RouterLink>
           </div>
 
-          <div class="diffs">
-            <div>
-              <div class="muted dlabel">命中</div>
-              <div class="chips">
-                <span v-for="h in score.hit" :key="h" class="chip primary">{{ h }}</span>
-                <span v-if="!score.hit.length" class="muted" style="font-size: 13px">无</span>
-              </div>
-            </div>
-            <div>
-              <div class="muted dlabel">遗漏</div>
-              <div class="chips">
-                <span v-for="m in score.miss" :key="m" class="chip accent">{{ m }}</span>
-                <span v-if="!score.miss.length" class="muted" style="font-size: 13px">无</span>
-              </div>
-            </div>
-            <div>
-              <div class="muted dlabel">多余</div>
-              <div class="chips">
-                <span v-for="e in score.extra" :key="e" class="chip">{{ e }}</span>
-                <span v-if="!score.extra.length" class="muted" style="font-size: 13px">无</span>
-              </div>
-            </div>
+          <div class="answer-line">
+            <span class="answer-tag">正确答案</span>
+            <b>{{ score.correctAnswer }}</b>
           </div>
 
-          <p v-if="score.syndromeScore === 0" class="muted" style="font-size: 12.5px; margin-bottom: 14px">
-            辨证得 0：你写的是「{{ form.syndrome }}」，案例症象里没有对应的字面重合。
-            这一项目前按<strong>字面</strong>比对，不做语义判断——「怕风」和「恶风」不会被认成同一个词，
-            语义评分待接入 Agent（任务 B5）。
-          </p>
+          <div class="analysis">
+            <h3 style="font-size: 15px; margin-bottom: 10px">
+              <span class="analysis-ic">析</span> 答案解析
+            </h3>
+            <p class="analysis-body">{{ score.analysis }}</p>
+          </div>
 
           <div class="ref">
             <h3 style="font-size: 15px; margin-bottom: 8px">原著对照</h3>
             <p class="muted" style="font-size: 13.5px">{{ score.refText }}</p>
           </div>
-
-          <p class="muted" style="font-size: 12px; margin-top: 12px">
-            方剂分由药味集合比对得出（可靠）；辨证与治法为关键词重合度，只作参考 ——
-            语义评分待接入 Agent（任务 B5）。
-          </p>
         </div>
       </section>
 
@@ -156,15 +131,11 @@
           </div>
         </div>
 
-        <!--
-          这里原本用原型里的 .reveal 做"揭晓"动画，但 theme.css 的 .reveal 默认是
-          clip-path: inset(0 0 100% 0) 完全裁掉，需要 JS 加 .show 才显示；
-          Vue 项目没有移植那段逻辑，直接用它会让整张卡片看不见。
-        -->
         <div class="card">
-          <h3 style="font-size: 15px; margin-bottom: 8px">原著答案</h3>
-          <p v-if="score" class="muted" style="font-size: 13px">{{ score.refText }}</p>
-          <p v-else class="muted" style="font-size: 13px">提交作答后揭晓。</p>
+          <h3 style="font-size: 15px; margin-bottom: 8px">作答说明</h3>
+          <p class="muted" style="font-size: 13px">
+            {{ typeInstruction }}
+          </p>
         </div>
       </aside>
     </div>
@@ -172,12 +143,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   submitAnswer,
   type AnswerScore,
-  type HerbItem,
   type PracticeQuestion
 } from '@/api/train'
 
@@ -186,9 +156,34 @@ const route = useRoute()
 const question = ref<PracticeQuestion | null>(null)
 const score = ref<AnswerScore | null>(null)
 
-const form = reactive({ syndrome: '', treatment: '', prescription: '' })
+/** 选中的选项 key（A/B/C/D） */
+const picked = ref('')
 const submitting = ref(false)
 const submitError = ref('')
+
+const TYPE_LABELS: Record<string, string> = {
+  formula: '辨方题',
+  herb: '组成题',
+  node: '归章题',
+  book: '归书题'
+}
+const typeLabel = computed(() =>
+  TYPE_LABELS[question.value?.questionType || 'formula'] || '选择题'
+)
+const typeInstruction = computed(() => {
+  switch (question.value?.questionType) {
+    case 'herb': return '本题为单项选择。根据题干给出的方名，选出属于该方组成的一味药；提交后不可更改，会立即揭晓正确答案与解析。'
+    case 'node': return '本题为单项选择。根据方名（及症象），判断该方在经典目录中属于哪一章节；提交后不可更改，会立即揭晓正确答案与解析。'
+    case 'book': return '本题为单项选择。根据方名判断该方出自哪部经典；提交后不可更改，会立即揭晓正确答案与解析。'
+    default: return '本题为单项选择。先读症象与舌脉，辨明证候后再选方；提交后不可更改，会立即揭晓正确答案与解析。'
+  }
+})
+
+/** 选中选项对应的方名文本，用于结果区提示 */
+const pickedText = computed(() => {
+  if (!picked.value) return ''
+  return question.value?.options?.find((o) => o.key === picked.value)?.text ?? ''
+})
 
 /* 计时：从进入页面开始 */
 const seconds = ref(0)
@@ -200,40 +195,16 @@ const clock = computed(() => {
   return `${m}:${s}`
 })
 
-/**
- * 解析处方文本 → HerbItem[]。
- * 支持「麻黄 9g、桂枝 6g」「麻黄9克 桂枝6克」这类写法，剂量与单位可省略。
- */
-function parsePrescription(text: string): HerbItem[] {
-  const items: HerbItem[] = []
-  const chunks = text
-    .split(/[、,，;；\n]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-
-  for (const raw of chunks) {
-    const m = raw.match(/^([\u4e00-\u9fa5A-Za-z·]{1,12})\s*(\d+(?:\.\d+)?)?\s*(g|kg|克|钱|两|枚|片|个)?/)
-    if (!m) continue
-    const herb = m[1].trim()
-    if (!herb) continue
-    items.push({
-      herb,
-      dose: m[2] ? Number(m[2]) : null,
-      unit: m[3] ?? 'g'
-    })
-  }
-  return items
-}
-
 async function submit() {
   if (!question.value || submitting.value) return
-  if (!form.syndrome.trim()) {
-    submitError.value = '请先写出你的辨证'
+  if (!picked.value) {
+    submitError.value = '请先选择一个答案'
     return
   }
-  const prescription = parsePrescription(form.prescription)
-  if (!prescription.length) {
-    submitError.value = '请至少写一味药，格式如「麻黄 9g、桂枝 6g」'
+  // 提交选中选项的方名文本；服务端按方名判分，前端拿不到答案索引
+  const choice = question.value.options?.find((o) => o.key === picked.value)?.text
+  if (!choice) {
+    submitError.value = '选项无效，请重选题目'
     return
   }
 
@@ -242,9 +213,7 @@ async function submit() {
   try {
     score.value = await submitAnswer({
       sessionId: question.value.sessionId,
-      syndrome: form.syndrome.trim(),
-      treatment: form.treatment.trim(),
-      prescription
+      choice
     })
   } catch (e) {
     submitError.value = e instanceof Error ? e.message : '评分失败，请稍后重试'
@@ -284,6 +253,149 @@ onUnmounted(() => {
   gap: 12px;
   margin-bottom: 14px;
   flex-wrap: wrap;
+}
+
+.qtype-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 12px;
+}
+.qtype-badge.qt-formula { background: linear-gradient(135deg, #4fa8ff, #0a6fe8); }
+.qtype-badge.qt-herb { background: linear-gradient(135deg, #5fd3a6, #159e6c); }
+.qtype-badge.qt-node { background: linear-gradient(135deg, #ffb340, #f07a00); }
+.qtype-badge.qt-book { background: linear-gradient(135deg, #b18cff, #7145d6); }
+.given-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  border: 1px solid rgba(10, 132, 255, 0.2);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.7;
+  color: var(--primary-deep);
+}
+
+.stem-line {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  font-weight: 700;
+  color: var(--primary-deep);
+  font-size: 15px;
+}
+
+/* 单选题选项 */
+.options {
+  display: grid;
+  gap: 10px;
+}
+.option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1.5px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: all 0.16s var(--ease);
+}
+.option:hover {
+  border-color: var(--primary);
+  background: rgba(255, 255, 255, 0.85);
+  transform: translateY(-1px);
+}
+.option.picked {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.14);
+}
+.opt-key {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--primary-deep);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border-strong);
+}
+.option.picked .opt-key {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+.opt-text {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.opt-check {
+  color: var(--primary);
+  font-size: 18px;
+  width: 20px;
+  text-align: center;
+}
+
+/* 结果区 */
+.score-num.ok { background: var(--success-soft); color: #1E7A50; }
+.score-num.no { background: var(--error-soft); color: #9A2F26; }
+.answer-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--border-strong);
+}
+.answer-line b {
+  font-size: 18px;
+  color: var(--primary-deep);
+}
+.answer-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--primary);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.analysis {
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(120deg, rgba(10, 132, 255, 0.09), rgba(255, 255, 255, 0.5));
+  border: 1px solid rgba(10, 132, 255, 0.16);
+}
+.analysis h3 { display: flex; align-items: center; gap: 8px; }
+.analysis-ic {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-family: 'Noto Serif SC', serif;
+  color: #fff;
+  background: linear-gradient(135deg, #4FA8FF, #0A6FE8);
+}
+.analysis-body {
+  white-space: pre-line;
+  line-height: 1.9;
+  font-size: 14px;
+  color: var(--text);
 }
 
 .score-head {

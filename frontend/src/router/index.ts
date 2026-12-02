@@ -134,18 +134,6 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '评分报告', owner: '域2', proto: 'report.html' }
   },
   {
-    path: '/train/blindbox',
-    name: 'train-blindbox',
-    component: () => import('@/views/BlindboxView.vue'),
-    meta: { title: '案例盲盒', owner: '域2', proto: 'blindbox.html' }
-  },
-  {
-    path: '/train/recite',
-    name: 'train-recite',
-    component: () => import('@/views/ReciteView.vue'),
-    meta: { title: '背诵打卡', owner: '域2', proto: 'train.html' }
-  },
-  {
     path: '/daily',
     name: 'daily',
     component: () => import('@/views/DailyView.vue'),
