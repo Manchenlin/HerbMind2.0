@@ -15,6 +15,12 @@ const routes: RouteRecordRaw[] = [
   // ================= 域1 内容域（已实现） =================
   {
     path: '/',
+    name: 'books',
+    component: () => import('@/views/BookPickerView.vue'),
+    meta: { title: '首页', owner: '域1', proto: 'index.html' }
+  },
+  {
+    path: '/home',
     name: 'home',
     component: () => import('@/views/HomeView.vue'),
     meta: { title: '首页', owner: '域1', proto: 'index.html' }
@@ -236,6 +242,12 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
+// 课程演示：首页属于「某一本书」，没选书就直接回书库
+router.beforeEach((to) => {
+  if (to.path === '/home' && !localStorage.getItem('bookId')) return { path: '/' }
+  return true
+})
+
 /* ---------- 顶部细进度条：路由切换时先冲 76%，落地补满再淡出 ----------
    App.vue 里的 #progress 之前声明了样式却没人驱动，这里补上，
    点击链接后 100ms 内就有反馈，页面慢的时候不会以为没点上。 */
@@ -267,8 +279,9 @@ function endProgress() {
 
 router.beforeEach(startProgress)
 
-router.afterEach(() => {
-  document.title = 'HerbMind 本草心智'
+router.afterEach((to) => {
+  const bookTitle = localStorage.getItem('bookTitle')
+  document.title = to.path === '/home' && bookTitle ? `${bookTitle} · HerbMind` : 'HerbMind 本草心智'
   document.body.classList.add('loaded')
   mountPageSeals()
   endProgress()

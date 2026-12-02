@@ -33,6 +33,7 @@ const showBack = computed(() => route.path !== '/' && route.path !== '/login')
 
 /** 详情页没有「列表父级」可言，统一回它所属的一级栏目 */
 const DETAIL_PARENT: Record<string, string> = {
+  '/home': '/',
   '/node': '/library',
   '/formula': '/library',
   '/case': '/cases',
@@ -44,13 +45,19 @@ const backTo = computed(() => {
   if (segs.length === 0) return '/'
   if (segs.length === 1) {
     const top = `/${segs[0]}`
-    return DETAIL_PARENT[top] ?? '/'
+    // 第二界面（/home）下的所有一级页，返回键都回第二界面，而不是书库
+    return DETAIL_PARENT[top] ?? '/home'
   }
   // 多级页面回到它的一级栏目：/me/profile → /me、/train/session/1 → /train
   return `/${segs[0]}`
 })
 
-const backLabel = computed(() => (backTo.value === '/' ? '返回首页' : '返回上一级'))
+const backLabel = computed(() => {
+  if (route.path === '/home') return '返回书架'
+  if (backTo.value === '/home') return '返回主页'
+  if (backTo.value === '/') return '返回书架'
+  return '返回上一级'
+})
 
 onMounted(() => document.body.classList.add('loaded'))
 </script>
