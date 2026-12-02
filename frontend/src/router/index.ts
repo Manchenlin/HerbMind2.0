@@ -235,9 +235,43 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({ history: createWebHistory(), routes })
 
+/* ---------- 顶部细进度条：路由切换时先冲 76%，落地补满再淡出 ----------
+   App.vue 里的 #progress 之前声明了样式却没人驱动，这里补上，
+   点击链接后 100ms 内就有反馈，页面慢的时候不会以为没点上。 */
+let hideTimer: number | undefined
+
+function startProgress() {
+  const el = document.getElementById('progress')
+  if (!el) return
+  window.clearTimeout(hideTimer)
+  el.classList.add('on')
+  el.style.width = '8%'
+  requestAnimationFrame(() => {
+    el.style.width = '76%'
+  })
+}
+
+function endProgress() {
+  const el = document.getElementById('progress')
+  if (!el) return
+  el.style.width = '100%'
+  window.clearTimeout(hideTimer)
+  hideTimer = window.setTimeout(() => {
+    el.classList.remove('on')
+    window.setTimeout(() => {
+      el.style.width = '0'
+    }, 260)
+  }, 180)
+}
+
+router.beforeEach(startProgress)
+
 router.afterEach(() => {
   document.title = 'HerbMind 本草心智'
   document.body.classList.add('loaded')
+  endProgress()
 })
+
+router.onError(endProgress)
 
 export default router

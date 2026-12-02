@@ -1,0 +1,394 @@
+/* ============================================================
+   HerbMind · 动效层（在 theme.css 之后加载，只做「动」，不改布局）
+   设计原则：
+   1. 只用 opacity / translate / background-position 做动画，
+      不碰 transform，避免和抽屉的 translateX、卡片的 hover 位移打架；
+   2. fill-mode 用 backwards，动画结束后立刻交还给普通样式，
+      悬浮过渡不会被动画残留值锁死；
+   3. 所有装饰性动画都尊重 prefers-reduced-motion。
+   ============================================================ */
+
+:root {
+  --motion-fast: .18s;
+  --motion-mid: .32s;
+  --motion-slow: .55s;
+}
+
+/* ---------- 1. 子页面进入编排：逐块浮起 ---------- */
+@keyframes hm-rise {
+  from { opacity: 0; translate: 0 16px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+/* 子页面的直接子块逐个浮起；页头、抽屉、遮罩各有自己的处理，不参与这一轮 */
+.subpage > *:not(.overlay):not(.drawer):not(.page-head) {
+  animation: hm-rise var(--motion-slow) var(--ease) backwards;
+}
+.subpage > *:nth-child(1) { animation-delay: .02s; }
+.subpage > *:nth-child(2) { animation-delay: .07s; }
+.subpage > *:nth-child(3) { animation-delay: .12s; }
+.subpage > *:nth-child(4) { animation-delay: .17s; }
+.subpage > *:nth-child(5) { animation-delay: .21s; }
+.subpage > *:nth-child(6) { animation-delay: .25s; }
+.subpage > *:nth-child(7) { animation-delay: .28s; }
+.subpage > *:nth-child(n+8) { animation-delay: .30s; }
+
+/* 栅格内的卡片：后到的一层层浮上来，列表更有节奏 */
+.subpage .grid > *,
+.subpage .case-grid > *,
+.subpage .portal-grid > * {
+  animation: hm-rise .48s var(--ease) backwards;
+}
+.subpage .grid > *:nth-child(1),
+.subpage .case-grid > *:nth-child(1) { animation-delay: .10s; }
+.subpage .grid > *:nth-child(2),
+.subpage .case-grid > *:nth-child(2) { animation-delay: .15s; }
+.subpage .grid > *:nth-child(3),
+.subpage .case-grid > *:nth-child(3) { animation-delay: .20s; }
+.subpage .grid > *:nth-child(4),
+.subpage .case-grid > *:nth-child(4) { animation-delay: .24s; }
+.subpage .grid > *:nth-child(5),
+.subpage .case-grid > *:nth-child(5) { animation-delay: .27s; }
+.subpage .grid > *:nth-child(6),
+.subpage .case-grid > *:nth-child(6) { animation-delay: .30s; }
+.subpage .grid > *:nth-child(n+7),
+.subpage .case-grid > *:nth-child(n+7) { animation-delay: .33s; }
+
+/* 表格行：数据到达后自下而上淡入 */
+@keyframes hm-row-in {
+  from { opacity: 0; translate: 0 8px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+.subpage table.tb tbody tr {
+  animation: hm-row-in .38s var(--ease) backwards;
+}
+.subpage table.tb tbody tr:nth-child(1) { animation-delay: .06s; }
+.subpage table.tb tbody tr:nth-child(2) { animation-delay: .10s; }
+.subpage table.tb tbody tr:nth-child(3) { animation-delay: .14s; }
+.subpage table.tb tbody tr:nth-child(4) { animation-delay: .18s; }
+.subpage table.tb tbody tr:nth-child(5) { animation-delay: .22s; }
+.subpage table.tb tbody tr:nth-child(n+6) { animation-delay: .26s; }
+
+/* 列表项：同样编排，但更快 */
+.subpage .rowitem,
+.subpage .cite {
+  animation: hm-rise .4s var(--ease) backwards;
+}
+
+/* ---------- 2. 页头：流光标题 + 呼吸竖条 + 缓慢明暗的同心圆 ---------- */
+.page-head {
+  animation: hm-head-in .6s var(--ease) backwards;
+}
+@keyframes hm-head-in {
+  from { opacity: 0; translate: 0 14px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+/* 竖条：从「一条细线」长成实条，之后保持轻微辉光呼吸 */
+.page-head .ph-bar {
+  transform-origin: 50% 100%;
+  animation: hm-bar-grow .65s var(--ease) .05s backwards,
+             hm-bar-glow 4.8s ease-in-out 1s infinite;
+}
+@keyframes hm-bar-grow {
+  from { scale: 1 .12; opacity: 0; }
+  to   { scale: 1 1; opacity: 1; }
+}
+@keyframes hm-bar-glow {
+  0%, 100% { box-shadow: 0 5px 16px rgba(10,132,255,.38), 0 0 0 4px rgba(10,132,255,.10); }
+  50%      { box-shadow: 0 6px 24px rgba(10,132,255,.62), 0 0 0 7px rgba(10,132,255,.15); }
+}
+
+/* 一道光每隔几秒从横幅上掠过，光带里带一点淡蓝药色 */
+.page-head::before {
+  content: "";
+  position: absolute; inset: 0; z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(150px 150px at 22% 34%, rgba(94,186,255,.30), transparent 70%),
+    radial-gradient(190px 190px at 74% 72%, rgba(150,215,255,.26), transparent 70%),
+    linear-gradient(105deg,
+      transparent 28%,
+      rgba(255,255,255,.72) 44%,
+      rgba(186,224,255,.55) 51%,
+      transparent 66%);
+  translate: -130% 0;
+  animation: hm-sheen 9.5s var(--ease) 1.8s infinite;
+}
+@keyframes hm-sheen {
+  0%        { translate: -130% 0; opacity: 0; }
+  6%        { opacity: .9; }
+  40%, 100% { translate: 130% 0; opacity: 0; }
+}
+
+/* 光标移进横幅时，右侧同心圆轻轻扩一圈（用独立的 scale 属性，不打断呼吸动画） */
+.page-head::after { transition: scale .45s var(--ease), opacity .3s var(--ease); }
+.page-head:hover::after { scale: 1.12; opacity: 1; }
+
+/* 标题：蓝色墨迹缓慢流淌 */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .page-head h1 {
+    background-image: linear-gradient(100deg,
+      #0060DF 0%, #0060DF 42%, #3AA0FF 50%, #0060DF 58%, #0060DF 100%);
+    background-size: 240% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: hm-title-flow 9s linear 1.2s infinite;
+  }
+  .page-head h1::after {
+    /* 副标继承 text-fill-color，会被一起裁成透明，这里要还回去 */
+    -webkit-text-fill-color: var(--primary);
+    background: none;
+  }
+}
+@keyframes hm-title-flow {
+  from { background-position: 100% 0; }
+  to   { background-position: -60% 0; }
+}
+
+/* 右侧同心圆：轻轻呼吸，避免死板 */
+.page-head::after {
+  animation: hm-ring 7s ease-in-out infinite;
+}
+@keyframes hm-ring {
+  0%, 100% { opacity: .8;  transform: translateY(-50%) scale(1); }
+  50%      { opacity: 1;   transform: translateY(-50%) scale(1.045); }
+}
+
+/* ---------- 3. 卡片：跟随光标的高光 + 悬浮抬升 ---------- */
+@media (hover: hover) {
+  .is-lit {
+    background-image:
+      radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(10,132,255,.18), rgba(10,132,255,.06) 40%, transparent 68%) !important;
+    /* 一圈极细的蓝色描边：光斑之外再给一个「被选中」的清晰边界 */
+    outline: 1px solid rgba(10,132,255,.26);
+    outline-offset: -1px;
+    border-color: rgba(255,255,255,.95) !important;
+    transition: background-image .25s var(--ease),
+                border-color .25s var(--ease),
+                box-shadow .3s var(--ease),
+                transform .3s var(--ease);
+  }
+
+  /* 大卡片：投影加深；只有「可点」的卡片才抬起，避免整块阅读区跟着晃 */
+  .card:hover,
+  .stat:hover {
+    box-shadow: 0 20px 46px rgba(4,48,110,.2), inset 0 1px 0 rgba(255,255,255,.75);
+  }
+  .card.link:hover,
+  .stat:hover {
+    transform: translateY(-3px);
+  }
+  /* 嵌套卡片不跟着浮，避免「盒子里面的盒子在飞」 */
+  .card .card:hover {
+    transform: none;
+    box-shadow: 0 12px 30px rgba(4,48,110,.16), inset 0 1px 0 rgba(255,255,255,.7);
+  }
+  /* 页头的底色是多层渐变，高光要叠在原渐变之上，不能整层替换；描边会和白边打架，去掉 */
+  .page-head.is-lit {
+    outline: none;
+    background-image:
+      radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(10,132,255,.18), transparent 62%),
+      radial-gradient(560px 180px at 94% 0%, rgba(10,132,255,.16), transparent 62%),
+      linear-gradient(118deg, rgba(255,255,255,.9), rgba(255,255,255,.58)) !important;
+  }
+  .card,
+  .stat {
+    transition: transform .3s var(--ease), box-shadow .3s var(--ease),
+                border-color .25s var(--ease);
+  }
+
+  /* 列表项：整行右移，缩略块歪一下，像被指尖拨动 */
+  .rowitem {
+    transition: transform .26s var(--ease), box-shadow .26s var(--ease),
+                border-color .26s var(--ease);
+  }
+  .rowitem:hover {
+    transform: translateX(4px);
+  }
+  .rowitem .thumb {
+    transition: transform .3s var(--ease), box-shadow .3s var(--ease);
+  }
+  .rowitem:hover .thumb {
+    transform: rotate(-4deg) scale(1.06);
+    box-shadow: 0 8px 18px rgba(10,132,255,.22);
+  }
+
+  /* 引用条：左侧金线变蓝并微微前移 */
+  .cite {
+    transition: transform .25s var(--ease), border-color .25s var(--ease),
+                background .25s var(--ease);
+  }
+  .cite:hover {
+    transform: translateX(3px);
+    border-left-color: var(--primary) !important;
+    background: rgba(255,255,255,.82) !important;
+  }
+
+  /* 胶囊：轻抬，按下回缩 */
+  .chip.clickable {
+    transition: transform .18s var(--ease), box-shadow .18s var(--ease),
+                border-color .18s var(--ease), background .18s var(--ease);
+  }
+  .chip.clickable:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(10,132,255,.18);
+  }
+  .chip.clickable:active { transform: scale(.95); }
+
+  /* 书卡封面：轻微放大，像把书从架上抽出来 */
+  .bookcard .bookcover {
+    position: relative;
+    overflow: hidden;
+    transition: transform .35s var(--ease), filter .35s var(--ease);
+  }
+  .bookcard .bookcover::after {
+    content: "";
+    position: absolute; inset: -30% -60%;
+    pointer-events: none;
+    background: linear-gradient(112deg,
+      transparent 40%, rgba(255,255,255,.45) 50%, transparent 60%);
+    translate: -120% 0;
+    transition: translate .7s var(--ease);
+  }
+  .bookcard:hover .bookcover {
+    transform: scale(1.02);
+    filter: saturate(115%) brightness(1.04);
+  }
+  .bookcard:hover .bookcover::after { translate: 120% 0; }
+
+  /* 首页门户：插画缓慢上下浮动，图标在悬停时「抬一下头」 */
+  .banner-art { animation: hm-float 7.5s ease-in-out infinite; }
+  .portal-icon { transition: transform .3s var(--ease), box-shadow .3s var(--ease); }
+  .portal-card:hover .portal-icon {
+    transform: translateY(-4px) rotate(-4deg) scale(1.05);
+    box-shadow: 0 20px 38px rgba(10,110,220,.36), inset 0 1px 0 rgba(255,255,255,.5);
+  }
+}
+
+@keyframes hm-float {
+  0%, 100% { translate: 0 0; }
+  50%      { translate: 0 -10px; }
+}
+
+/* 筛选胶囊：选中时弹一下，点起来有手感 */
+.chip.sel { animation: hm-chip-pop .32s var(--ease); }
+@keyframes hm-chip-pop {
+  0%   { transform: scale(.9); }
+  60%  { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+/* ---------- 4. 按钮：主按钮上一道扫光 ---------- */
+.btn.primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.btn.primary::after {
+  content: "";
+  position: absolute; inset: -40% -60%;
+  pointer-events: none;
+  background: linear-gradient(115deg,
+    transparent 38%, rgba(255,255,255,.5) 50%, transparent 62%);
+  translate: -120% 0;
+  opacity: 0;
+}
+.btn.primary:hover::after {
+  animation: hm-btn-sheen .65s var(--ease);
+}
+@keyframes hm-btn-sheen {
+  0%   { translate: -120% 0; opacity: 0; }
+  20%  { opacity: 1; }
+  100% { translate: 120% 0; opacity: 0; }
+}
+
+/* 胶囊页签：切换时弹一下 */
+.pill-tabs button {
+  transition: background .2s var(--ease), color .2s var(--ease),
+              box-shadow .2s var(--ease), transform .2s var(--ease);
+}
+.pill-tabs button.active {
+  animation: hm-tab-pop .34s var(--ease);
+}
+@keyframes hm-tab-pop {
+  0%   { transform: scale(.94); }
+  55%  { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+/* 返回键：箭头跟着缩进 */
+.backbar .back span {
+  display: inline-block;
+  transition: transform .2s var(--ease);
+}
+.backbar .back:hover span { transform: translateX(-3px); }
+
+/* ---------- 5. 统计数字：蓝色流光数字 ---------- */
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .subpage .stat .n {
+    background-image: linear-gradient(115deg, #0060DF 0%, #3AA0FF 45%, #0060DF 75%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: hm-num-flow 7s linear infinite;
+  }
+}
+@keyframes hm-num-flow {
+  from { background-position: 0 0; }
+  to   { background-position: 220% 0; }
+}
+
+/* ---------- 6. 阅读区、代码块等细节 ---------- */
+/* 表格行悬浮时首列轻微前探，视线有落点 */
+@media (hover: hover) {
+  table.tb td:first-child,
+  table.tb th:first-child { transition: padding-left .22s var(--ease); }
+  table.tb tbody tr:hover td:first-child { padding-left: 20px; }
+}
+
+/* 键盘可达性：统一的聚焦环（不影响鼠标操作） */
+:where(a, button, .chip, .node-btn):focus-visible {
+  outline: 2px solid rgba(10,132,255,.75);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* ---------- 7. 降级：尊重系统「减少动态效果」 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .subpage > *,
+  .subpage .grid > *,
+  .subpage .case-grid > *,
+  .subpage .portal-grid > *,
+  .subpage .rowitem,
+  .subpage .cite,
+  .subpage table.tb tbody tr,
+  .page-head,
+  .page-head .ph-bar,
+  .page-head::before,
+  .page-head::after,
+  .page-head h1,
+  .btn.primary::after,
+  .pill-tabs button.active,
+  .chip.sel,
+  .banner-art,
+  .subpage .stat .n {
+    animation: none !important;
+  }
+  .page-head h1 {
+    -webkit-text-fill-color: initial;
+    background: none;
+  }
+  .card, .card:hover, .rowitem, .rowitem:hover, .cite, .cite:hover,
+  .chip.clickable, .chip.clickable:hover,
+  .portal-card:hover .portal-icon,
+  .bookcard:hover .bookcover,
+  .bookcard:hover .bookcover::after {
+    transform: none !important;
+    translate: none !important;
+  }
+}
