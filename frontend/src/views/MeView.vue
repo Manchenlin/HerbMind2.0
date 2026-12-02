@@ -22,28 +22,6 @@
       <RouterLink class="btn ghost sm" to="/me/profile">学习档案 →</RouterLink>
     </div>
 
-    <!-- 四宫格 -->
-    <section class="grid cols-4 stagger" style="margin-bottom:26px">
-      <div class="stat">
-        <div class="n">
-          <span class="count">{{ nums.duration }}</span><span class="unit">{{ durationUnit }}</span>
-        </div>
-        <div class="l">累计学习时长</div>
-      </div>
-      <div class="stat">
-        <div class="n"><span class="count">{{ nums.streak }}</span><span class="unit">天</span></div>
-        <div class="l">连续打卡</div>
-      </div>
-      <div class="stat">
-        <div class="n"><span class="count">{{ nums.mastery }}</span><span class="unit">%</span></div>
-        <div class="l">综合掌握度</div>
-      </div>
-      <div class="stat">
-        <div class="n"><span class="count">{{ nums.lit }}</span></div>
-        <div class="l">已点亮的方证节点</div>
-      </div>
-    </section>
-
     <div class="grid" style="grid-template-columns:320px 1fr">
       <!-- 能力雷达 -->
       <section class="card" style="align-self:start">
@@ -183,16 +161,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { getMeDashboard, type MeDashboard, type RadarItem } from '@/api/me'
 
 /* ---------- 状态 ---------- */
 const dash = ref<MeDashboard | null>(null)
 const loading = ref(true)
 const error = ref('')
-
-/* 数字滚动（原型里的 data-count 动效） */
-const nums = reactive({ duration: 0, streak: 0, mastery: 0, lit: 0 })
 
 /* ---------- 派生 ---------- */
 const stats = computed(() => dash.value?.stats)
@@ -207,19 +182,13 @@ const nickname = computed(
 )
 const initial = computed(() => nickname.value.slice(0, 1))
 
-/** 时长：满 60 分钟按小时展示，否则按分钟 */
-const durationView = computed(() => {
-  const m = stats.value?.totalMinutes ?? 0
-  return m >= 60 ? { value: Math.round(m / 60), unit: 'h' } : { value: m, unit: 'min' }
-})
-const durationUnit = computed(() => durationView.value.unit)
-
+/** 头像下方的一行学习概况（只留答题数，不再堆指标） */
 const subtitle = computed(() => {
   const s = stats.value
   if (!s || s.answerCount === 0) {
     return '还没有练习记录 · 做完第一道题，这里就会开始记录你的成长'
   }
-  return `综合掌握度 ${s.mastery}% · 已完成 ${s.answerCount} 题练习 · 点亮 ${s.litNodes} 个方证`
+  return `已完成 ${s.answerCount} 题练习`
 })
 
 /* ---------- 雷达几何（与原型 me.html 同一套算法） ---------- */
@@ -272,36 +241,12 @@ function labelPoint(i: number) {
   return { x: RADAR_C + r * Math.cos(a), y: RADAR_C + r * Math.sin(a) }
 }
 
-/* ---------- 数字滚动 ---------- */
-function animateTo(target: typeof nums) {
-  const from = { ...nums }
-  const start = performance.now()
-  const dur = 420
-  const step = (now: number) => {
-    const t = Math.min(1, (now - start) / dur)
-    const e = 1 - Math.pow(1 - t, 3) // easeOutCubic
-    ;(Object.keys(nums) as Array<keyof typeof nums>).forEach((k) => {
-      nums[k] = Math.round(from[k] + (target[k] - from[k]) * e)
-    })
-    if (t < 1) requestAnimationFrame(step)
-  }
-  requestAnimationFrame(step)
-}
-
 /* ---------- 加载 ---------- */
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const data = await getMeDashboard()
-    dash.value = data
-    const s = data.stats
-    animateTo({
-      duration: durationView.value.value,
-      streak: s?.streakDays ?? 0,
-      mastery: s?.mastery ?? 0,
-      lit: s?.litNodes ?? 0
-    })
+    dash.value = await getMeDashboard()
   } catch (e) {
     // request.ts 已把 R 的 msg 抛成 Error；401 会被拦截器处理跳登录
     error.value = e instanceof Error ? e.message : '加载失败，请稍后重试'
@@ -333,14 +278,6 @@ onMounted(load)
   place-items: center;
   font-weight: 800;
   font-size: 22px;
-}
-
-.stat .n .unit {
-  font-size: 15px;
-  font-weight: 700;
-  margin-left: 3px;
-  color: var(--text-2);
-  font-family: inherit;
 }
 
 .radar-empty {
