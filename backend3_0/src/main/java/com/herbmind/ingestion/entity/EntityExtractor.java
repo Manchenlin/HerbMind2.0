@@ -67,7 +67,12 @@ public class EntityExtractor {
             hits.sort(Comparator.comparingInt(f -> unit.normText.indexOf(f.normName())));
             if (!hits.isEmpty()) {
                 unit.formulaNorms.addAll(hits.stream().map(FormulaDraft::normName).toList());
-                found.putIfAbsent(hits.get(0).normName(), hits.get(0));
+                // 一个单元可能同时提到多个方（「…桂枝汤主之；…银翘散主之」），
+                // 每个被提到的方都要落 formula 行，否则 mention 插入时 formula_id 为空、
+                // 触发 NOT NULL 约束、整批导入失败。primary 只取最先出现的那个。
+                for (FormulaDraft hit : hits) {
+                    found.putIfAbsent(hit.normName(), hit);
+                }
                 // 主方名取单元里最先出现的那个：判据只问"这条条文讲的是哪个方"，不要求方名在行首。
                 unit.primaryNorm = hits.get(0).normName();
             }

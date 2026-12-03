@@ -151,7 +151,7 @@ async function save() {
   }
 }
 
-async function remove(id: number) {
+async function remove(id: string) {
   actionError.value = ''
   try {
     data.value = await removeNote(id)

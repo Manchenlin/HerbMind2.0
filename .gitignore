@@ -30,6 +30,15 @@ database/seed/
 # 补录脚本每次写入留下的回滚日志（临时产物，不进仓库）
 database/etl/data/_apply_log_*.json
 
+# 旧库→新底本 转换的中间导出（可用 database/etl/legacy_corpus/export_legacy.sh 重建）
+# 保留 vocab.csv 与 底本_*.txt：前者是受控词表，后者是真正导入的内容源
+database/etl/legacy_corpus/*.csv
+!database/etl/legacy_corpus/vocab.csv
+database/etl/legacy_corpus/neo4j_comp.json
+
+# ETL 临时工作目录
+tmp_etl/
+
 # OS
 .DS_Store
 Thumbs.db

@@ -1,0 +1,738 @@
+<template>
+  <div class="row wrap" style="margin-bottom: 14px">
+    <button class="btn sm" type="button" @click="back">← 返回任务列表</button>
+    <span class="spacer" style="flex: 1"></span>
+    <button class="btn sm" type="button" :disabled="loading" @click="reloadAll">
+      <span v-if="loading" class="spinner"></span> 刷新
+    </button>
+  </div>
+
+  <StateBlock
+    :loading="loading && !task"
+    :error="error"
+    :trace-id="traceId"
+    :empty="false"
+    @retry="reloadAll"
+  >
+    <template v-if="task">
+      <!-- 概览头 -->
+      <section class="card">
+        <div class="row wrap" style="gap: 10px">
+          <span class="badge" :class="toneOf(task.status)">{{ task.status }}</span>
+          <span v-if="task.stage" class="badge line">环节 {{ task.stage }}</span>
+          <span v-if="task.errorKind" class="badge err">{{ task.errorKind }}</span>
+          <span class="spacer" style="flex: 1"></span>
+          <button
+            v-if="task.status === '失败'"
+            class="btn sm primary"
+            type="button"
+            :disabled="retrying"
+            @click="openRetry"
+          >
+            {{ retrying ? '重试中…' : '重试导入' }}
+          </button>
+        </div>
+
+        <dl class="kv mt">
+          <dt>任务标识</dt>
+          <dd class="mono">{{ task.taskId }}</dd>
+          <dt>书目</dt>
+          <dd class="mono">{{ task.bookId }}</dd>
+          <dt>创建 / 开始 / 结束</dt>
+          <dd>
+            {{ fmtTime(task.createdAt) }} · {{ fmtTime(task.startedAt) }} ·
+            {{ fmtTime(task.finishedAt) }}
+          </dd>
+        </dl>
+      </section>
+
+      <div class="tabs" style="margin-top: 16px">
+        <button
+          v-for="t in TABS"
+          :key="t.key"
+          type="button"
+          :class="{ on: tab === t.key }"
+          @click="switchTab(t.key)"
+        >
+          {{ t.label }}
+          <span v-if="t.key === 'review' && reviewTotal" class="badge line" style="margin-left: 6px">
+            {{ reviewTotal }}
+          </span>
+        </button>
+      </div>
+
+      <!-- 概览 -->
+      <template v-if="tab === 'overview'">
+        <div class="grid c4">
+          <div class="stat">
+            <div class="k">解析单元</div>
+            <div class="v">{{ task.totalUnits }}</div>
+            <div class="f">切分后条数</div>
+          </div>
+          <div class="stat">
+            <div class="k">去重 / 碎片</div>
+            <div class="v">{{ task.dedupCount }}<small>&nbsp;/ {{ task.fragmentCount }}</small></div>
+            <div class="f">重复条数 / 过短碎片</div>
+          </div>
+          <div class="stat">
+            <div class="k">性质预填</div>
+            <div class="v" style="font-size: 22px">{{ fmtRate(task.naturePrefillRate) }}</div>
+            <div class="f">规则命中比例</div>
+          </div>
+          <div class="stat">
+            <div class="k">词表命中</div>
+            <div class="v" style="font-size: 22px">{{ fmtRate(task.vocabMatchRate) }}</div>
+            <div class="f">方名识别比例</div>
+          </div>
+        </div>
+
+        <section class="card">
+          <div class="card-h">
+            <h2>任务字段</h2>
+            <span class="sub">GET /admin/import-tasks/{id}（不含 tableCount）</span>
+          </div>
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>字段</th>
+                  <th>值</th>
+                  <th>说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="f in taskFields" :key="f.k">
+                  <td class="mono nowrap">{{ f.k }}</td>
+                  <td>
+                    <span :class="f.mono ? 'mono' : ''">{{ f.v }}</span>
+                  </td>
+                  <td class="muted small">{{ f.note }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="note mt">
+            <span class="i">i</span>
+            <div>任务详情接口<b>不含</b> tableCount；表格转换数只在「导入报告」里有。</div>
+          </div>
+        </section>
+      </template>
+
+      <!-- 报告 -->
+      <template v-else-if="tab === 'report'">
+        <StateBlock :loading="reportLoading" :error="reportError" @retry="loadReport">
+          <template v-if="report">
+            <section class="card">
+              <div class="card-h">
+                <h2>七项门禁</h2>
+                <span class="sub">值是结论文本，不是布尔</span>
+              </div>
+              <div class="gates">
+                <div v-for="(text, name) in report.gates" :key="name" class="gate">
+                  <span class="g-name">{{ name }}</span>
+                  <span class="g-text">{{ text }}</span>
+                  <span class="badge" :class="gateTone(text)">{{ gateLabel(text) }}</span>
+                </div>
+              </div>
+              <div v-if="report.structureWarning" class="note warn mt">
+                <span class="i">!</span>
+                <div>{{ report.structureWarning }}</div>
+              </div>
+            </section>
+
+            <div class="grid c4" style="margin-top: 16px">
+              <div class="stat">
+                <div class="k">实际入库</div>
+                <div class="v">{{ report.insertedUnits }}</div>
+                <div class="f">共解析 {{ report.totalUnits }}</div>
+              </div>
+              <div class="stat">
+                <div class="k">挂起未入库</div>
+                <div class="v">{{ report.suspendedUnits }}</div>
+                <div class="f">碰撞组 {{ report.collisionGroups }} × 2</div>
+              </div>
+              <div class="stat">
+                <div class="k">真表格转单元</div>
+                <div class="v">{{ report.tableCount }}</div>
+                <div class="f">txt 恒为 0</div>
+              </div>
+              <div class="stat">
+                <div class="k">未确认碰撞</div>
+                <div class="v">{{ report.collisionPendingCount }}</div>
+                <div class="f">确认前不入库</div>
+              </div>
+            </div>
+
+            <section class="card">
+              <div class="card-h">
+                <h2>性质分布</h2>
+                <span class="sub">source_nature 计数</span>
+              </div>
+              <div v-if="natureEntries.length" class="chips">
+                <span v-for="[k, v] in natureEntries" :key="k" class="chip">
+                  {{ k }} <b style="margin-left: 6px">{{ v }}</b>
+                </span>
+              </div>
+              <div v-else class="muted small">没有任何单元</div>
+            </section>
+
+            <section class="card">
+              <div class="card-h">
+                <h2>未命中词表的方名</h2>
+                <span class="sub">{{ report.unmatchedFormulas.length }} 个</span>
+              </div>
+              <div v-if="report.unmatchedFormulas.length" class="chips">
+                <span v-for="f in report.unmatchedFormulas" :key="f" class="chip">{{ f }}</span>
+              </div>
+              <div v-else class="muted small">全部命中词表</div>
+              <div v-if="report.unmatchedFormulas.length" class="note warn mt">
+                <span class="i">!</span>
+                <div>
+                  这些方名不在 <code>vocab/vocab.csv</code> 里。补词表后需<b>重新导入</b>才能生效
+                  —— 它们对应的组成与剂量目前是空的，组成匹配题与类方比较会没有数据。
+                </div>
+              </div>
+            </section>
+          </template>
+        </StateBlock>
+      </template>
+
+      <!-- 待校对 -->
+      <template v-else-if="tab === 'review'">
+        <section class="card">
+          <div class="card-h">
+            <h2>待校对项</h2>
+            <span class="sub">GET /admin/import-tasks/{id}/review-items</span>
+            <span class="spacer"></span>
+            <select v-model="reviewType" class="select" style="width: 170px; height: 30px" @change="loadReview(1)">
+              <option value="">三类全部</option>
+              <option value="nature">性质未确认</option>
+              <option value="entity">实体未匹配</option>
+              <option value="collision">碰撞挂起</option>
+            </select>
+          </div>
+
+          <StateBlock
+            :loading="reviewLoading"
+            :error="reviewError"
+            :empty="!review.list.length"
+            empty-text="这一类没有待校对项"
+            @retry="loadReview(reviewPage)"
+          >
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th style="width: 1%">类型</th>
+                    <th>定位</th>
+                    <th>摘要</th>
+                    <th>为什么进队列</th>
+                    <th style="width: 1%" class="nowrap">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="it in review.list" :key="it.type + it.targetId + it.ref">
+                    <td class="nowrap">
+                      <span class="badge" :class="typeTone(it.type)">{{ it.label }}</span>
+                    </td>
+                    <td>
+                      <div class="cell-main">{{ it.ref }}</div>
+                      <div class="cell-sub mono">{{ shortId(it.targetId) }}</div>
+                    </td>
+                    <td style="max-width: 360px">{{ it.excerpt }}</td>
+                    <td class="muted small">{{ it.reason }}</td>
+                    <td class="nowrap">
+                      <button
+                        v-if="it.type === 'nature'"
+                        class="btn sm primary"
+                        type="button"
+                        @click="openFix(it)"
+                      >
+                        修正性质
+                      </button>
+                      <span v-else class="muted small" :title="noActionHint(it.type)">—</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </StateBlock>
+
+          <Pager
+            v-model:page="reviewPage"
+            v-model:size="reviewSize"
+            :total="reviewTotal"
+            :loading="reviewLoading"
+            @update:page="loadReview"
+          />
+
+          <div class="note mt">
+            <span class="i">i</span>
+            <div>
+              只有「性质未确认」能直接改（<code>PATCH /admin/units/{id}</code>）。
+              实体未匹配要补词表后重新导入；碰撞挂起的确认入口后端尚未提供，确认前不会入库。
+            </div>
+          </div>
+        </section>
+      </template>
+
+      <!-- 抽样 -->
+      <template v-else>
+        <StateBlock :loading="samplingLoading" :error="samplingError" @retry="loadSampling">
+          <template v-if="sampling">
+            <div class="grid c4">
+              <div class="stat">
+                <div class="k">抽样比例</div>
+                <div class="v">{{ sampling.ratio }}<small>%</small></div>
+                <div class="f">最少 {{ sampling.minCount }} 条</div>
+              </div>
+              <div class="stat">
+                <div class="k">样本数</div>
+                <div class="v">{{ sampling.sampleCount }}</div>
+                <div class="f">实际抽出</div>
+              </div>
+              <div class="stat">
+                <div class="k">已修正样本</div>
+                <div class="v">{{ sampling.errorCount }}</div>
+                <div class="f">抽样后被改过的</div>
+              </div>
+              <div class="stat">
+                <div class="k">错误率</div>
+                <div class="v" style="font-size: 22px">{{ fmtRate(sampling.errorRate) }}</div>
+                <div class="f">0～100，两位小数</div>
+              </div>
+            </div>
+
+            <section class="card">
+              <div class="card-h">
+                <h2>样本清单</h2>
+                <span class="sub">{{ sampling.status }}</span>
+                <span class="spacer"></span>
+                <span class="small muted">
+                  创建 {{ fmtTime(sampling.createdAt) }}
+                  <template v-if="sampling.finishedAt"> · 完成 {{ fmtTime(sampling.finishedAt) }}</template>
+                </span>
+              </div>
+              <div class="tbl-wrap">
+                <table class="tbl">
+                  <thead>
+                    <tr>
+                      <th>章节</th>
+                      <th class="num">序号</th>
+                      <th>性质</th>
+                      <th>单元</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="s in sampling.sample" :key="s.unitId">
+                      <td>{{ s.chapterName }}</td>
+                      <td class="num">{{ s.seq }}</td>
+                      <td><span class="badge line">{{ s.sourceNature || '—' }}</span></td>
+                      <td class="mono small muted">{{ s.unitId }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </template>
+
+          <template v-else>
+            <section class="card">
+              <div class="card-h">
+                <h2>创建抽样</h2>
+                <span class="sub">POST /admin/import-tasks/{id}/sampling</span>
+              </div>
+              <div v-if="samplingNotCreated" class="note" style="margin-bottom: 14px">
+                <span class="i">i</span>
+                <div>这个任务还没有创建过抽样。抽样用于事后质检：系统随机抽一部分单元，让管理员复核。</div>
+              </div>
+              <div class="filters">
+                <div class="field">
+                  <label for="ratio">抽样比例（10～100，%）</label>
+                  <input id="ratio" v-model.number="ratio" class="input" type="number" min="10" max="100" />
+                </div>
+                <div class="field">
+                  <label for="min">最少条数（≥100）</label>
+                  <input id="min" v-model.number="minCount" class="input" type="number" min="100" />
+                </div>
+                <button class="btn primary" type="button" :disabled="creating" @click="doCreateSampling">
+                  {{ creating ? '创建中…' : '创建抽样' }}
+                </button>
+              </div>
+              <div class="hint" style="margin-top: 8px">
+                任务必须已完成；抽取范围没有单元时后端返回 <code>3002</code>。
+              </div>
+            </section>
+          </template>
+        </StateBlock>
+      </template>
+    </template>
+  </StateBlock>
+
+  <!-- 修正性质 -->
+  <Modal v-if="fixing" title="修正单元性质" width="520px" @close="fixing = null">
+    <div class="note">
+      <span class="i">i</span>
+      <div>
+        只改正文以外的属性。三项至少给一项；没变化后端不会写留痕（<code>changed</code> 为空数组）。
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>单元</dt>
+      <dd class="mono">{{ fixing.targetId }}</dd>
+      <dt>定位</dt>
+      <dd>{{ fixing.ref }}</dd>
+      <dt>摘要</dt>
+      <dd class="small">{{ fixing.excerpt }}</dd>
+    </dl>
+    <div class="field">
+      <label for="nat">性质 sourceNature</label>
+      <select id="nat" v-model="patchNature" class="select">
+        <option value="">（不修改）</option>
+        <option v-for="n in SOURCE_NATURES" :key="n" :value="n">{{ n }}</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="seq">篇内序号 seq（可选）</label>
+      <input id="seq" v-model.number="patchSeq" class="input" type="number" min="1" placeholder="不改请留空" />
+      <div class="hint">序号从 1 起；被占用会返回 1001。</div>
+    </div>
+    <div v-if="patchError" class="note err">
+      <span class="i">!</span>
+      <div>{{ patchError }}</div>
+    </div>
+    <template #footer>
+      <button class="btn" type="button" @click="fixing = null">取消</button>
+      <button class="btn primary" type="button" :disabled="patchSaving || !patchNature" @click="doPatch">
+        {{ patchSaving ? '保存中…' : '保存修正' }}
+      </button>
+    </template>
+  </Modal>
+
+  <!-- 重试确认 -->
+  <Modal v-if="retryOpen" title="重试导入" width="520px" @close="retryOpen = false">
+    <div class="note warn">
+      <span class="i">!</span>
+      <div>
+        重试会先<b>清掉这本书已写入的半成品内容</b>，再用同一份底本重跑整批。
+        只有失败状态的任务可以重试；底本文件若已被清理会返回 3005。
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>任务</dt>
+      <dd class="mono">{{ task?.taskId }}</dd>
+      <dt>失败环节</dt>
+      <dd>{{ task?.errorKind || '—' }} {{ task?.stage ? `（${task.stage}）` : '' }}</dd>
+    </dl>
+    <template #footer>
+      <button class="btn" type="button" @click="retryOpen = false">取消</button>
+      <button class="btn primary" type="button" :disabled="retrying" @click="doRetry">
+        {{ retrying ? '重试中…' : '确认重试' }}
+      </button>
+    </template>
+  </Modal>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import Modal from '../components/Modal.vue'
+import Pager from '../components/Pager.vue'
+import StateBlock from '../components/StateBlock.vue'
+import {
+  createSampling,
+  getImportReport,
+  getImportTask,
+  getSampling,
+  listReviewItems,
+  patchUnit,
+  retryImportTask,
+  SOURCE_NATURES,
+  type ImportReport,
+  type ImportTask,
+  type Page,
+  type ReviewItem,
+  type ReviewType,
+  type SamplingTask,
+  type SourceNature
+} from '../api/admin'
+import { ApiError, ERR } from '../api/client'
+import { fmtRate, fmtTime, gateTone, toneOf } from '../lib/format'
+import { toastErr, toastOk } from '../lib/toast'
+
+/* 任务号从 hash 里取：#/task/<id>?tab=review */
+const taskId = (() => {
+  const raw = location.hash.replace(/^#/, '')
+  const [pathPart, qs] = raw.split('?')
+  const id = pathPart.split('/').filter(Boolean)[1] || ''
+  const tab = new URLSearchParams(qs || '').get('tab')
+  return { id: decodeURIComponent(id), initialTab: tab }
+})()
+
+type TabKey = 'overview' | 'report' | 'review' | 'sampling'
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'overview', label: '概览' },
+  { key: 'report', label: '导入报告' },
+  { key: 'review', label: '待校对项' },
+  { key: 'sampling', label: '抽样质检' }
+]
+
+const tab = ref<TabKey>(
+  TABS.some((t) => t.key === taskId.initialTab) ? (taskId.initialTab as TabKey) : 'overview'
+)
+
+/* 任务与报告 */
+const loading = ref(true)
+const error = ref('')
+const traceId = ref('')
+const task = ref<ImportTask | null>(null)
+
+const report = ref<ImportReport | null>(null)
+const reportLoading = ref(false)
+const reportError = ref('')
+
+const retrying = ref(false)
+const retryOpen = ref(false)
+
+/* 待校对 */
+const review = ref<Page<ReviewItem>>({ list: [], total: 0, page: 1, size: 20 })
+const reviewType = ref<ReviewType | ''>('')
+const reviewPage = ref(1)
+const reviewSize = ref(20)
+const reviewLoading = ref(false)
+const reviewError = ref('')
+const reviewTotal = computed(() => review.value.total)
+
+/* 修正弹窗 */
+const fixing = ref<ReviewItem | null>(null)
+const patchNature = ref<SourceNature | ''>('')
+const patchSeq = ref<number | ''>('')
+const patchSaving = ref(false)
+const patchError = ref('')
+
+/* 抽样 */
+const sampling = ref<SamplingTask | null>(null)
+const samplingLoading = ref(false)
+const samplingError = ref('')
+const samplingNotCreated = ref(false)
+const ratio = ref(10)
+const minCount = ref(100)
+const creating = ref(false)
+
+const natureEntries = computed(() =>
+  report.value ? Object.entries(report.value.natureCounts || {}) : []
+)
+
+const taskFields = computed(() =>
+  task.value
+    ? [
+        { k: 'taskId', v: task.value.taskId, note: '任务标识', mono: true },
+        { k: 'bookId', v: task.value.bookId, note: '所属书目', mono: true },
+        { k: 'status', v: task.value.status, note: '排队/解析中/切分中/标注中/质检中/已完成/失败' },
+        { k: 'stage', v: task.value.stage ?? 'null', note: '最后环节' },
+        { k: 'errorKind', v: task.value.errorKind ?? 'null', note: '质检缺项/业务校验/系统错误' },
+        { k: 'totalUnits', v: String(task.value.totalUnits), note: '解析出的单元数' },
+        { k: 'dedupCount', v: String(task.value.dedupCount), note: '去重条数' },
+        { k: 'fragmentCount', v: String(task.value.fragmentCount), note: '过短碎片数' },
+        { k: 'naturePrefillRate', v: fmtRate(task.value.naturePrefillRate), note: '0～100' },
+        { k: 'vocabMatchRate', v: fmtRate(task.value.vocabMatchRate), note: '0～100' },
+        {
+          k: 'collisionPendingCount',
+          v: String(task.value.collisionPendingCount),
+          note: '未确认碰撞组数'
+        },
+        { k: 'createdAt', v: fmtTime(task.value.createdAt), note: '带时区 ISO' },
+        { k: 'startedAt', v: fmtTime(task.value.startedAt), note: '' },
+        { k: 'finishedAt', v: fmtTime(task.value.finishedAt), note: '' }
+      ]
+    : []
+)
+
+function shortId(id: string): string {
+  return id && id.length > 14 ? `${id.slice(0, 10)}…` : id
+}
+
+function typeTone(t: ReviewType) {
+  return t === 'nature' ? 'warn' : t === 'entity' ? 'err' : 'info'
+}
+
+function noActionHint(t: ReviewType): string {
+  return t === 'entity'
+    ? '方名不在词表：补 vocab.csv 后重新导入'
+    : '碰撞确认接口后端未提供，确认前不入库'
+}
+
+/** 门禁结论是自由文本：这里只归纳成一个短词给徽章用，原文仍完整显示在中间列 */
+function gateLabel(text: string): string {
+  if (/不通过|失败/.test(text)) return '不通过'
+  if (/告警/.test(text)) return '有告警'
+  if (/挂起/.test(text)) return '有挂起'
+  if (/未计算/.test(text)) return '未计算'
+  if (/待人工|待确认/.test(text)) return '待确认'
+  if (/无\s*$/.test(text)) return '无'
+  return '通过'
+}
+
+function back() {
+  location.hash = '/task'
+}
+
+function switchTab(k: TabKey) {
+  tab.value = k
+  if (k === 'report' && !report.value) void loadReport()
+  if (k === 'review' && !review.value.list.length) void loadReview(1)
+  if (k === 'sampling') void loadSampling()
+}
+
+async function loadTask() {
+  loading.value = true
+  error.value = ''
+  traceId.value = ''
+  try {
+    task.value = await getImportTask(taskId.id)
+  } catch (e) {
+    const err = e as ApiError
+    error.value = err.code === ERR.NOT_FOUND ? '任务不存在或已删除' : err.message
+    traceId.value = err.traceId || ''
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadReport() {
+  reportLoading.value = true
+  reportError.value = ''
+  try {
+    report.value = await getImportReport(taskId.id)
+  } catch (e) {
+    reportError.value = (e as ApiError).message
+  } finally {
+    reportLoading.value = false
+  }
+}
+
+async function loadReview(page = reviewPage.value) {
+  reviewLoading.value = true
+  reviewError.value = ''
+  try {
+    const res = await listReviewItems(taskId.id, {
+      type: reviewType.value,
+      page,
+      size: reviewSize.value
+    })
+    review.value = res
+    reviewPage.value = res.page
+  } catch (e) {
+    reviewError.value = (e as ApiError).message
+    review.value = { list: [], total: 0, page: 1, size: reviewSize.value }
+  } finally {
+    reviewLoading.value = false
+  }
+}
+
+async function loadSampling() {
+  samplingLoading.value = true
+  samplingError.value = ''
+  samplingNotCreated.value = false
+  try {
+    sampling.value = await getSampling(taskId.id)
+  } catch (e) {
+    const err = e as ApiError
+    if (err.code === ERR.NOT_FOUND) {
+      // 3001 在这里的语义是「尚未创建抽样」，不是故障
+      sampling.value = null
+      samplingNotCreated.value = true
+    } else {
+      samplingError.value = err.message
+    }
+  } finally {
+    samplingLoading.value = false
+  }
+}
+
+async function reloadAll() {
+  await loadTask()
+  if (tab.value === 'report') await loadReport()
+  if (tab.value === 'review') await loadReview(reviewPage.value)
+  if (tab.value === 'sampling') await loadSampling()
+}
+
+function openRetry() {
+  retryOpen.value = true
+}
+
+async function doRetry() {
+  retrying.value = true
+  try {
+    await retryImportTask(taskId.id)
+    toastOk('重试完成')
+    retryOpen.value = false
+    await reloadAll()
+  } catch (e) {
+    const err = e as ApiError
+    toastErr(err.code === ERR.BAD_STATE ? `不能重试：${err.message}` : err.message)
+  } finally {
+    retrying.value = false
+  }
+}
+
+function openFix(it: ReviewItem) {
+  fixing.value = it
+  patchNature.value = ''
+  patchSeq.value = ''
+  patchError.value = ''
+}
+
+async function doPatch() {
+  const target = fixing.value
+  if (!target) return
+  const payload: { sourceNature?: SourceNature; seq?: number } = {}
+  if (patchNature.value) payload.sourceNature = patchNature.value as SourceNature
+  if (patchSeq.value !== '' && patchSeq.value !== null) payload.seq = Number(patchSeq.value)
+  if (!payload.sourceNature && payload.seq === undefined) {
+    patchError.value = '至少改一项'
+    return
+  }
+  patchSaving.value = true
+  patchError.value = ''
+  try {
+    const res = await patchUnit(target.targetId, payload)
+    if (res.changed.length) {
+      toastOk(`已保存：${res.changed.join('、')}`)
+    } else {
+      toastOk('内容无变化，未写留痕')
+    }
+    fixing.value = null
+    await loadReview(reviewPage.value)
+    void loadReport()
+  } catch (e) {
+    patchError.value = (e as ApiError).message
+  } finally {
+    patchSaving.value = false
+  }
+}
+
+async function doCreateSampling() {
+  creating.value = true
+  try {
+    sampling.value = await createSampling(taskId.id, Number(ratio.value), Number(minCount.value))
+    samplingNotCreated.value = false
+    toastOk('抽样已创建')
+  } catch (e) {
+    const err = e as ApiError
+    if (err.code === ERR.EMPTY_SCOPE) toastErr('没有可抽样的单元（3002）')
+    else if (err.code === ERR.BAD_STATE) toastErr(`任务未完成，不能抽样：${err.message}`)
+    else toastErr(err.message)
+  } finally {
+    creating.value = false
+  }
+}
+
+onMounted(async () => {
+  await loadTask()
+  // 报告是概览之外最常看的一屏，先预取，切 tab 时不再等
+  if (task.value) {
+    void loadReport()
+    void loadReview(1)
+  }
+})
+</script>
