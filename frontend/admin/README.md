@@ -1,10 +1,13 @@
 # HerbMind 管理端（frontend/admin）
 
 管理员操作台，只对接 `backend3_0` 的 `/api/admin/**` 19 个接口。
-与学习者端（`frontend/src`）物理隔离：独立入口、独立样式文件、独立 token 键，
-但**视觉语言同源**——同一套色板（#C3DCF7 淡蓝底 / #1F6491 Apple 蓝）、
-同一套毛玻璃材质与圆角，登录页与学习者端同为「左深蓝品牌 + 右毛玻璃表单」双栏结构。
-差异只在密度：管理端是操作台，表格更紧、字号更小。
+与学习者端（`frontend/src`）物理隔离：独立入口、独立样式文件、独立 token 键。
+
+视觉是 **App Store 语言**：底色 `#E6F0FD` 极浅蓝白，灵魂色 iOS 系统蓝 `#007AFF`，
+品牌渐变 `#1AC8FB → #007AFF`（App Store 图标蓝）只用于 logo 与登录页左栏；
+面板为半透明毛玻璃 + 淡蓝描边。与学习者端的 `#C3DCF7 / #1F6491` 属同一蓝色家族，
+但更亮一档——若后续要两端完全一致，改 `src/styles/theme.css` 的 `--primary` 与
+`html` 底色即可，管理端变量结构已对齐。
 
 ## 怎么跑
 
@@ -125,7 +128,7 @@ admin/
 │   ├── Pager.vue       分页（{list,total,page,size}）
 │   └── StateBlock.vue  载入 / 错误（带 traceId）/ 空态
 ├── views/              10 个视图，与上表一一对应
-└── styles/admin.css    独立样式：色板/玻璃材质与 theme.css 手工对齐，不 import
+└── styles/admin.css    独立样式：App Store 蓝体系（#007AFF），变量名与 theme.css 对应，不 import
 ```
 
 样式约定：`admin.css` 里的 CSS 变量名（`--ink` `--panel` `--line` `--brand` 等）
