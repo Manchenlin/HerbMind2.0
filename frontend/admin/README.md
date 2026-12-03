@@ -1,7 +1,10 @@
 # HerbMind 管理端（frontend/admin）
 
 管理员操作台，只对接 `backend3_0` 的 `/api/admin/**` 19 个接口。
-与学习者端（`frontend/src`）完全隔离：独立入口、独立样式、独立 token 键。
+与学习者端（`frontend/src`）物理隔离：独立入口、独立样式文件、独立 token 键，
+但**视觉语言同源**——同一套色板（#C3DCF7 淡蓝底 / #1F6491 Apple 蓝）、
+同一套毛玻璃材质与圆角，登录页与学习者端同为「左深蓝品牌 + 右毛玻璃表单」双栏结构。
+差异只在密度：管理端是操作台，表格更紧、字号更小。
 
 ## 怎么跑
 
@@ -122,8 +125,12 @@ admin/
 │   ├── Pager.vue       分页（{list,total,page,size}）
 │   └── StateBlock.vue  载入 / 错误（带 traceId）/ 空态
 ├── views/              10 个视图，与上表一一对应
-└── styles/admin.css    独立样式（不引 paper.css / theme.css）
+└── styles/admin.css    独立样式：色板/玻璃材质与 theme.css 手工对齐，不 import
 ```
+
+样式约定：`admin.css` 里的 CSS 变量名（`--ink` `--panel` `--line` `--brand` 等）
+沿用旧版，视图内的内联 `style="color: var(--err)"` 才不会失效；
+新增变量请追加，不要重命名已有变量。
 
 技术选型：Vue 3 + `<script setup>` + 原生 fetch，不引第三方 UI 库与状态库；
 路由用一个 30 行的 hash 解析，避免和学习者端的 vue-router 配置互相干扰。

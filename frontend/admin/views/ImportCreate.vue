@@ -2,7 +2,7 @@
   <div class="grid" style="grid-template-columns: minmax(0, 1fr) 320px; align-items: start">
     <div style="display: grid; gap: 16px; min-width: 0">
       <!-- 结果 -->
-      <section v-if="result" class="card" style="border-color: #cfe3d8">
+      <section v-if="result" class="card" style="border-color: var(--ok-line)">
         <div class="card-h" style="margin-bottom: 10px">
           <h2>
             <span class="badge ok" style="margin-right: 8px">{{ result.status }}</span>
@@ -62,7 +62,7 @@
             所以联调期请直接执行 SQL 建一本：
             <pre
               class="mono"
-              style="margin: 8px 0; padding: 9px 11px; background: #fff; border: 1px solid #f2e0bd; border-radius: 7px; white-space: pre-wrap; word-break: break-all; font-size: 12px"
+              style="margin: 8px 0; padding: 9px 11px; background: rgba(255, 255, 255, 0.72); border: 1px solid var(--warn-line); border-radius: 9px; white-space: pre-wrap; word-break: break-all; font-size: 12px"
             >{{ CREATE_BOOK_SQL }}</pre>
             <button class="btn xs" type="button" @click="copySql">复制 SQL</button>
           </div>
