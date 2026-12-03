@@ -1,0 +1,244 @@
+package com.herbmind.ingestion;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.herbmind.auth.AuthPrincipal;
+import com.herbmind.auth.AuthTestSupport;
+import com.herbmind.governance.ConflictWriter;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * L2：导入端点对小样跑通，SQL 断言逐条核对（docs/08 §5.3、§6.3）。
+ * <p>每个用例自建书目、跑完即清空（docs/08 §6.2 第 2 条），不留 mini- 数据。
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@TestPropertySource(properties = {
+        "herbmind.vocab-location=classpath:mini/mini-vocab.csv",
+        "herbmind.import.upload-dir=./target/test-imports"
+})
+class ImportApiTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String BOOK_NAME = "mini-方证示例";
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private ImportRepository repo;
+    @Autowired
+    private ConflictWriter conflicts;
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    private final List<String> createdBooks = new ArrayList<>();
+    private AuthTestSupport.Account admin;
+    private String adminToken;
+
+    @AfterEach
+    void cleanUp() {
+        for (String bookId : createdBooks) {
+            conflicts.deleteByBook(bookId);
+            repo.deleteBookContent(bookId);
+            jdbc.update("DELETE FROM import_task WHERE book_id = ?", bookId);
+            jdbc.update("DELETE FROM book WHERE id = ?", bookId);
+        }
+        createdBooks.clear();
+        jdbc.update("DELETE FROM herb WHERE id NOT IN (SELECT herb_id FROM formula_herb)");
+        if (admin != null) {
+            AuthTestSupport.delete(jdbc, admin.userId());
+            admin = null;
+            adminToken = null;
+        }
+    }
+
+    /** M-01 之后管理端点要真令牌：每个用例现建一个管理员账号、走登录端点换令牌。 */
+    private String adminToken() throws Exception {
+        if (adminToken == null) {
+            admin = AuthTestSupport.create(jdbc, passwordEncoder, AuthPrincipal.ROLE_ADMIN);
+            adminToken = AuthTestSupport.token(
+                    AuthTestSupport.login(mockMvc, "/api/admin/auth/login", admin.account(), AuthTestSupport.PASSWORD));
+        }
+        return adminToken;
+    }
+
+    @Test
+    @DisplayName("小样导入：18 单元、6 章、6 方、16 条组成、1 组碰撞挂起、1 条冲突")
+    void importMiniBook() throws Exception {
+        String bookId = createBook();
+        MvcResult result = upload(bookId, "mini-book.txt", miniBook());
+        assertThat(code(result)).isZero();
+        String taskId = data(result).path("taskId").asText();
+
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(18);
+        assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ?", bookId)).isEqualTo(6);
+        assertThat(count("SELECT count(*) FROM formula WHERE book_id = ?", bookId)).isEqualTo(6);
+        assertThat(count("SELECT count(*) FROM herb")).isGreaterThanOrEqualTo(12);
+        assertThat(count("SELECT count(*) FROM formula_herb fh JOIN formula f ON f.id = fh.formula_id"
+                + " WHERE f.book_id = ?", bookId)).isEqualTo(16);
+        assertThat(count("SELECT count(*) FROM mention m JOIN content_unit u ON u.id = m.unit_id"
+                + " WHERE u.book_id = ?", bookId)).isGreaterThanOrEqualTo(6);
+        assertThat(count("SELECT count(*) FROM norm_collision WHERE import_task_id = ? AND verdict = '未确认'",
+                taskId)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM conflict c JOIN formula f ON f.id = c.entity_id"
+                + " WHERE f.book_id = ? AND c.entity_type = 'formula'", bookId)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM content_unit u JOIN chapter c ON c.id = u.chapter_id"
+                + " LEFT JOIN chapter p ON p.id = c.parent_id"
+                + " LEFT JOIN chapter r ON r.id = COALESCE(p.id, c.id)"
+                + " JOIN book b ON b.id = u.book_id"
+                + " WHERE u.book_id = ? AND u.source_nature = '典籍原文'"
+                + " AND (btrim(b.name) = '' OR r.id IS NULL OR btrim(r.name) = '')", bookId)).isZero();
+
+        assertThat(jdbc.queryForObject("SELECT status FROM book WHERE id = ?", String.class, bookId))
+                .isEqualTo("已入库");
+        assertThat(jdbc.queryForObject("SELECT status FROM import_task WHERE id = ?", String.class, taskId))
+                .isEqualTo("已完成");
+        assertThat(count("SELECT count(*) FROM audit_log WHERE action = 'IMPORT_CREATE'"
+                + " AND target_id = ? AND actor_id = ?", taskId, admin.userId())).isEqualTo(1);
+
+        MvcResult reportResult = mockMvc.perform(get("/api/admin/import-tasks/{id}/report", taskId)
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode report = data(reportResult);
+        assertThat(report.path("totalUnits").asInt()).isEqualTo(20);
+        assertThat(report.path("dedupCount").asInt()).isZero();
+        assertThat(report.path("fragmentCount").asInt()).isEqualTo(3);
+        assertThat(report.path("naturePrefillRate").decimalValue()).isEqualByComparingTo("95.0");
+        assertThat(report.path("vocabMatchRate").decimalValue()).isEqualByComparingTo("83.3");
+        assertThat(report.path("collisionGroups").asInt()).isEqualTo(1);
+        assertThat(report.path("collisionPendingCount").asInt()).isEqualTo(1);
+        assertThat(report.path("suspendedUnits").asInt()).isEqualTo(2);
+        assertThat(report.path("insertedUnits").asInt()).isEqualTo(18);
+        assertThat(report.path("unmatchedFormulas").toString()).contains("半夏例汤");
+        assertThat(report.path("natureCounts").path("典籍原文").asInt()).isEqualTo(6);
+        assertThat(report.path("natureCounts").path("未预填").asInt()).isEqualTo(1);
+        assertThat(report.path("structureWarning").isNull()).isTrue();
+        assertThat(report.path("gates").path("结构").asText()).isEqualTo("通过");
+    }
+
+    @Test
+    @DisplayName("结构告警：只有节没有章时，报告提示疑似章级标题未识别（不阻断）")
+    void structureWarningForSectionsOnly() throws Exception {
+        String bookId = createBook();
+        String content = "第一节 只有节\n这是一段内容。";
+        MvcResult result = upload(bookId, "sections.txt", content.getBytes(StandardCharsets.UTF_8));
+        assertThat(code(result)).isZero();
+
+        String taskId = data(result).path("taskId").asText();
+        JsonNode report = data(mockMvc.perform(get("/api/admin/import-tasks/{id}/report", taskId)
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(report.path("structureWarning").asText()).contains("卷首");
+        assertThat(report.path("gates").path("结构").asText()).contains("告警");
+        assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ? AND level = 1", bookId)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("幂等：同一文件连续提交两次，返回首个任务、不重复写库")
+    void idempotent() throws Exception {
+        String bookId = createBook();
+        String firstTask = data(upload(bookId, "mini-book.txt", miniBook())).path("taskId").asText();
+        MvcResult second = upload(bookId, "mini-book.txt", miniBook());
+        assertThat(code(second)).isZero();
+        assertThat(data(second).path("taskId").asText()).isEqualTo(firstTask);
+        assertThat(data(second).path("idempotent").asBoolean()).isTrue();
+        assertThat(count("SELECT count(*) FROM import_task WHERE book_id = ?", bookId)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(18);
+    }
+
+    @Test
+    @DisplayName("质检缺项阻断：删掉篇标题 → 整批回滚、任务失败、书回到待导入")
+    void qualityGateBlocks() throws Exception {
+        String bookId = createBook();
+        String content = new String(miniBook(), StandardCharsets.UTF_8)
+                .replaceFirst("(?m)^第一篇 总论\\r?\\n", "");
+        MvcResult result = upload(bookId, "mini-book.txt", content.getBytes(StandardCharsets.UTF_8));
+        assertThat(code(result)).isEqualTo(3005);
+
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isZero();
+        assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ?", bookId)).isZero();
+        assertThat(count("SELECT count(*) FROM import_task WHERE book_id = ? AND status = '失败'",
+                bookId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT error_kind FROM import_task WHERE book_id = ?",
+                String.class, bookId)).isEqualTo("质检缺项");
+        assertThat(jdbc.queryForObject("SELECT status FROM book WHERE id = ?", String.class, bookId))
+                .isEqualTo("待导入");
+    }
+
+    @Test
+    @DisplayName("格式拒绝：pdf 直接 1001，不建任务")
+    void rejectsWrongFormat() throws Exception {
+        String bookId = createBook();
+        MvcResult result = upload(bookId, "book.pdf", "not a book".getBytes(StandardCharsets.UTF_8));
+        assertThat(code(result)).isEqualTo(1001);
+        assertThat(count("SELECT count(*) FROM import_task WHERE book_id = ?", bookId)).isZero();
+    }
+
+    private String createBook() {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO book (id, name, author, dynasty, edition, status)"
+                + " VALUES (?, ?, '示例课题组', '现代', '示例出版社 2026 年版', '待导入')", id, BOOK_NAME);
+        createdBooks.add(id);
+        return id;
+    }
+
+    private MvcResult upload(String bookId, String filename, byte[] bytes) throws Exception {
+        return mockMvc.perform(multipart("/api/admin/import-tasks")
+                        .file(new MockMultipartFile("file", filename, "text/plain", bytes))
+                        .param("bookId", bookId)
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk())
+                .andReturn();
+    }
+
+    private int code(MvcResult result) throws Exception {
+        return JSON.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("code").asInt();
+    }
+
+    private JsonNode data(MvcResult result) throws Exception {
+        return JSON.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
+    }
+
+    private int count(String sql, Object... args) {
+        Integer n = jdbc.queryForObject(sql, Integer.class, args);
+        return n == null ? 0 : n;
+    }
+
+    private byte[] miniBook() {
+        try (InputStream in = ImportApiTest.class.getClassLoader().getResourceAsStream("mini/mini-book.txt")) {
+            if (in == null) {
+                throw new IllegalStateException("找不到小样底本");
+            }
+            return in.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

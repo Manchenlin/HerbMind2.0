@@ -1,0 +1,79 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: herbmind-backend3
+  datasource:
+    url: jdbc:postgresql://localhost:5432/herbmind_dev
+    username: postgres
+    password: postgres
+    hikari:
+      maximum-pool-size: 10
+  flyway:
+    enabled: true
+    # 迁移脚本唯一来源：仓库内 database/migration（不在本工程复制副本）
+    locations: filesystem:${herbmind.migration-dir:../database/migration}
+    baseline-on-migrate: true
+    baseline-version: 0
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd'T'HH:mm:ssXXX
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+herbmind:
+  # 词表随代码发布（plan/00 OPS-1）；联调时指到 mini 词表
+  vocab-location: classpath:vocab/vocab.csv
+  import:
+    # 失败任务重试需要原始文件；成功入库后即删除，不长期留存
+    upload-dir: ./target/imports
+  auth:
+    # 仓库里不放密钥明文（NFR-07）：留空则生成本次进程临时密钥，生产用环境变量固定
+    jwt-secret: ${HERBMIND_JWT_SECRET:}
+    # 令牌有效期（分钟）
+    token-ttl-minutes: 120
+    # 连续失败达阈值即锁定（FR-808），锁定时长见下一项
+    max-failures: 5
+    lock-minutes: 15
+    # 部署初始化管理员：两项都填且账号不存在时才建；系统没有注册接口
+    bootstrap-admin-name: ${HERBMIND_ADMIN_NAME:}
+    bootstrap-admin-password: ${HERBMIND_ADMIN_PASSWORD:}
+  explain:
+    # 生成式解释默认关闭（FR-501、BR-11）：关闭时不调用任何模型，只返回原文与出处
+    generation-enabled: false
+
+review:
+  # 复习间隔六档（FR-409、docs/06 §7.2）：interval_index 0～5，答对 +1、答错 −1、封顶 5
+  intervals-days: [1, 2, 4, 7, 15, 30]
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+# 接口调试文档（Knife4j）。生产部署时把 enable 改 false 即可整体关闭。
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{36} - %msg%n"
+  level:
+    com.herbmind: info

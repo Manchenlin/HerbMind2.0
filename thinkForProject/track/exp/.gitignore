@@ -3,5 +3,8 @@ corpus.jsonl
 units.tsv
 dup_report.txt
 
+# 指标测量输出（含底本原文片段，只留结论入库）
+out/
+
 # 第三方包（--target 安装，仅实验用，不入库）
 _libs/

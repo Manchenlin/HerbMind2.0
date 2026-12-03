@@ -1,0 +1,383 @@
+package com.herbmind.ingestion;
+
+import com.herbmind.common.api.BizException;
+import com.herbmind.common.api.ErrorCode;
+import com.herbmind.governance.ConflictWriter;
+import com.herbmind.ingestion.model.ChapterNode;
+import com.herbmind.ingestion.model.CollisionGroup;
+import com.herbmind.ingestion.model.FormulaDraft;
+import com.herbmind.ingestion.model.HerbToken;
+import com.herbmind.ingestion.model.ImportDraft;
+import com.herbmind.ingestion.model.UnitDraft;
+import com.herbmind.ingestion.split.ChapterTreeBuilder;
+import com.herbmind.ingestion.vocab.VocabService;
+import com.herbmind.norm.NormService;
+import com.herbmind.security.AuditLogWriter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * M-05 导入的编排与写库（docs/05 §19.2）。
+ * <p>失败分两类，必须分开处理：
+ * <ul>
+ *   <li><b>阻断</b>：质检缺项。整批回滚，任务置失败并指向环节，不留在半成品（NFR-20）。</li>
+ *   <li><b>只标记</b>：词表匹配率低于 95%。照常入库，只在报告里标"不通过"（FR-118）。</li>
+ * </ul>
+ * 幂等键是"书目标识＋文件哈希"：同一份文件重复提交返回首个任务，不重复写库（NFR-05）。
+ */
+@Service
+public class ImportService {
+
+    private static final Logger log = LoggerFactory.getLogger(ImportService.class);
+
+    private final ImportRepository repo;
+    private final ImportPipeline pipeline;
+    private final VocabService vocab;
+    private final NormService norm;
+    private final ConflictWriter conflicts;
+    private final AuditLogWriter audit;
+    private final TransactionTemplate tx;
+    private final Path uploadDir;
+
+    public ImportService(ImportRepository repo, ImportPipeline pipeline, VocabService vocab,
+                         NormService norm, ConflictWriter conflicts, AuditLogWriter audit,
+                         PlatformTransactionManager txManager,
+                         @Value("${herbmind.import.upload-dir:./target/imports}") String uploadDir) {
+        this.repo = repo;
+        this.pipeline = pipeline;
+        this.vocab = vocab;
+        this.norm = norm;
+        this.conflicts = conflicts;
+        this.audit = audit;
+        this.tx = new TransactionTemplate(txManager);
+        this.uploadDir = Paths.get(uploadDir).toAbsolutePath();
+    }
+
+    public record ImportResult(String taskId, String status, boolean idempotent) {
+    }
+
+    public ImportResult submit(String bookId, MultipartFile file, String actorId) {
+        if (bookId == null || bookId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "缺少书目标识");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "底本文件为空");
+        }
+        checkFormat(file.getOriginalFilename());
+        ImportRepository.BookRow book = repo.findBook(bookId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
+
+        byte[] bytes = bytesOf(file);
+        String key = idempotencyKey(bookId, bytes);
+
+        var existing = repo.findByIdempotencyKey(key);
+        if (existing.isPresent()) {
+            return new ImportResult(existing.get().id(), existing.get().status(), true);
+        }
+        var active = repo.findActiveTask(bookId);
+        if (active.isPresent()) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "该书已有导入任务在队列中，请等待其结束");
+        }
+
+        String taskId = UUID.randomUUID().toString();
+        repo.insertTask(taskId, bookId, key);
+        saveFile(taskId, bytes);
+        run(taskId, bookId, book.name(), bytes, actorId, "IMPORT_CREATE");
+        return new ImportResult(taskId, "已完成", false);
+    }
+
+    public ImportRepository.TaskRow task(String taskId) {
+        return repo.findTask(taskId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "导入任务不存在"));
+    }
+
+    /** 整批重试：只有失败任务可重试；先清半成品，再用同一份底本重跑（docs/05 §10.3）。 */
+    public ImportResult retry(String taskId, String actorId) {
+        ImportRepository.TaskRow task = task(taskId);
+        if (!"失败".equals(task.status())) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "只有失败的导入任务可以重试");
+        }
+        Path file = uploadPath(taskId);
+        if (!Files.exists(file)) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "底本文件已清理，无法原地重试，请重新上传");
+        }
+        ImportRepository.BookRow book = repo.findBook(task.bookId())
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
+        conflicts.deleteByBook(task.bookId());
+        repo.deleteBookContent(task.bookId());
+        repo.resetTask(taskId);
+        run(taskId, task.bookId(), book.name(), readFile(file), actorId, "IMPORT_RETRY");
+        return new ImportResult(taskId, "已完成", false);
+    }
+
+    /** 导入报告：库内计数 + 存储的六项门禁计数，口径见 FR-118 与 docs/08 §6.3。 */
+    public Map<String, Object> report(String taskId) {
+        ImportRepository.TaskRow task = task(taskId);
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("taskId", task.id());
+        report.put("bookId", task.bookId());
+        report.put("status", task.status());
+        report.put("stage", task.stage());
+        report.put("errorKind", task.errorKind());
+        report.put("totalUnits", task.totalUnits());
+        report.put("dedupCount", task.dedupCount());
+        report.put("fragmentCount", task.fragmentCount());
+        report.put("naturePrefillRate", task.naturePrefillRate());
+        report.put("vocabMatchRate", task.vocabMatchRate());
+        report.put("collisionGroups", repo.countCollisions(taskId));
+        report.put("collisionPendingCount", task.collisionPendingCount());
+        report.put("suspendedUnits", repo.countCollisions(taskId) * 2);
+        report.put("insertedUnits", repo.countUnits(task.bookId()));
+        report.put("natureCounts", repo.natureCounts(task.bookId()));
+        report.put("unmatchedFormulas", unmatchedFormulas(task.bookId()));
+        String structureWarning = structureWarning(task.bookId());
+        report.put("structureWarning", structureWarning);
+        report.put("gates", gates(task, structureWarning));
+        return report;
+    }
+
+    /**
+     * 结构告警：不阻断，但必须让"整本只建出卷首"这种静默错构在报告里可见。
+     * <p>只有"一个一级章且名为卷首、却有下级章"才告警：正常的单章书不会误报，
+     * 章级标题没被识别的书一定会命中。
+     */
+    private String structureWarning(String bookId) {
+        List<String> roots = repo.rootChapterNames(bookId);
+        int children = repo.countChaptersAboveLevel(bookId, 1);
+        if (roots.size() == 1 && ChapterTreeBuilder.VOLUME_HEAD.equals(roots.get(0)) && children > 0) {
+            return "整本书只有一个一级章「卷首」，其下有 " + children
+                    + " 个下级章：疑似章级标题未被识别，请核对标题规则表";
+        }
+        return null;
+    }
+
+    private Map<String, String> gates(ImportRepository.TaskRow task, String structureWarning) {
+        Map<String, String> gates = new LinkedHashMap<>();
+        gates.put("切分", task.totalUnits() > 0 ? "通过" : "不通过");
+        gates.put("结构", structureWarning == null ? "通过" : "有告警（不阻断）");
+        gates.put("性质", task.naturePrefillRate() == null ? "未计算"
+                : task.naturePrefillRate().doubleValue() + "% 已预填，其余待人工确认");
+        gates.put("实体", task.vocabMatchRate() == null ? "未计算（词表为空）"
+                : (task.vocabMatchRate().doubleValue() < 95.0 ? "不通过（仅标记，不阻断）" : "通过"));
+        gates.put("出处", "已完成".equals(task.status()) ? "通过" : "未通过");
+        gates.put("碰撞", task.collisionPendingCount() > 0 ? "有挂起，未确认不入库" : "无");
+        gates.put("质检", "已完成".equals(task.status()) ? "通过" : "失败");
+        return gates;
+    }
+
+    private List<String> unmatchedFormulas(String bookId) {
+        List<String> unmatched = new ArrayList<>();
+        for (String normName : repo.formulaNorms(bookId)) {
+            if (!vocab.inVocab(normName)) {
+                unmatched.add(normName);
+            }
+        }
+        return unmatched;
+    }
+
+    private void run(String taskId, String bookId, String bookName, byte[] bytes,
+                     String actorId, String auditAction) {
+        String[] stage = {"解析"};
+        try {
+            tx.executeWithoutResult(status -> {
+                ImportDraft draft = pipeline.run(bookName, new String(bytes, StandardCharsets.UTF_8),
+                        s -> {
+                            stage[0] = s.replace("中", "");
+                            repo.updateStatus(taskId, s);
+                        });
+                if (!draft.qcMissing.isEmpty()) {
+                    throw new QualityGateFailure(draft.qcMissing);
+                }
+                persist(taskId, bookId, draft);
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("bookId", bookId);
+                detail.put("bookName", bookName);
+                audit.record(actorId, auditAction, "import_task", taskId, "成功", detail);
+            });
+            deleteFile(taskId);
+        } catch (QualityGateFailure e) {
+            repo.failTask(taskId, "质检", "质检缺项");
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "导入未通过质检：" + String.join("；", e.items));
+        } catch (BizException e) {
+            repo.failTask(taskId, stage[0], "业务校验");
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("导入失败 taskId={} stage={}", taskId, stage[0], e);
+            repo.failTask(taskId, stage[0], "系统错误");
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "导入在" + stage[0] + "环节失败，请重试");
+        }
+    }
+
+    private void persist(String taskId, String bookId, ImportDraft draft) {
+        Map<ChapterNode, String> chapterIds = new IdentityHashMap<>();
+        for (ChapterNode root : draft.roots) {
+            saveChapter(root, null, bookId, chapterIds);
+        }
+
+        Map<UnitDraft, String> unitIds = new IdentityHashMap<>();
+        for (UnitDraft unit : draft.insertedUnits()) {
+            String id = UUID.randomUUID().toString();
+            repo.insertUnit(id, bookId, chapterIds.get(unit.chapter), unit.seq, unit.displayText,
+                    unit.normText, norm.version(), unit.nature, unit.clauseNo,
+                    unit.quotedFromBook, unit.quotedFromChapter, unit.quotedFromClause,
+                    unit.criteriaComplete, unit.criteriaMissingNote);
+            unitIds.put(unit, id);
+        }
+
+        Map<String, String> herbIds = new HashMap<>();
+        for (VocabService.Entry herb : vocab.herbs()) {
+            herbIds.put(herb.normName(), repo.upsertHerb(herb.normName(), herb.normName()));
+        }
+
+        Map<String, String> formulaIds = new LinkedHashMap<>();
+        for (FormulaDraft formula : draft.formulas) {
+            String id = UUID.randomUUID().toString();
+            repo.insertFormula(id, bookId, formula.name(), formula.normName());
+            formulaIds.put(formula.normName(), id);
+        }
+
+        Map<String, List<UnitDraft>> compositions = new LinkedHashMap<>();
+        for (UnitDraft unit : draft.insertedUnits()) {
+            if (unit.primaryNorm != null && !unit.herbs.isEmpty()) {
+                compositions.computeIfAbsent(unit.primaryNorm, k -> new ArrayList<>()).add(unit);
+            }
+            for (String formulaNorm : unit.formulaNorms) {
+                repo.insertMention(UUID.randomUUID().toString(), unitIds.get(unit),
+                        formulaIds.get(formulaNorm), formulaNorm.equals(unit.primaryNorm));
+            }
+        }
+
+        for (Map.Entry<String, List<UnitDraft>> entry : compositions.entrySet()) {
+            String formulaId = formulaIds.get(entry.getKey());
+            UnitDraft first = entry.getValue().get(0);
+            int seq = 1;
+            for (HerbToken token : first.herbs) {
+                String herbId = herbIds.computeIfAbsent(token.norm(), k -> repo.upsertHerb(k, k));
+                repo.insertFormulaHerb(UUID.randomUUID().toString(), formulaId, herbId, seq++);
+            }
+            Map<String, String> variants = new LinkedHashMap<>();
+            for (UnitDraft unit : entry.getValue()) {
+                variants.putIfAbsent(compositionKey(unit), unit.ref());
+            }
+            if (variants.size() > 1) {
+                conflicts.record("formula", formulaId, "组成",
+                        variants.keySet().toArray(new String[0]),
+                        variants.values().toArray(new String[0]));
+            }
+        }
+
+        for (CollisionGroup group : draft.collisions) {
+            repo.insertCollision(UUID.randomUUID().toString(), taskId,
+                    group.displayA().displayText, group.displayB().displayText);
+        }
+
+        repo.finishTask(taskId, draft);
+        repo.updateBookStatus(bookId, "已入库");
+    }
+
+    private void saveChapter(ChapterNode node, String parentId, String bookId, Map<ChapterNode, String> ids) {
+        String id = UUID.randomUUID().toString();
+        repo.insertChapter(id, bookId, parentId, node.name(), node.level(), node.seq());
+        ids.put(node, id);
+        for (ChapterNode child : node.children()) {
+            saveChapter(child, id, bookId, ids);
+        }
+    }
+
+    private String compositionKey(UnitDraft unit) {
+        return unit.herbs.stream().map(HerbToken::norm).reduce((a, b) -> a + " " + b).orElse("");
+    }
+
+    private void checkFormat(String filename) {
+        String name = filename == null ? "" : filename.toLowerCase();
+        if (name.endsWith(".txt")) {
+            return;
+        }
+        if (name.endsWith(".docx")) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "DOCX 解析尚未接入，请先导出为 TXT");
+        }
+        throw new BizException(ErrorCode.PARAM_INVALID, "只接受 docx 或 txt 格式的底本");
+    }
+
+    private byte[] bytesOf(MultipartFile file) {
+        try {
+            return file.getBytes();
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "底本文件读取失败");
+        }
+    }
+
+    private String idempotencyKey(String bookId, byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            md.update(bookId.getBytes(StandardCharsets.UTF_8));
+            byte[] digest = md.digest(bytes);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private void saveFile(String taskId, byte[] bytes) {
+        try {
+            Files.createDirectories(uploadDir);
+            Files.write(uploadPath(taskId), bytes);
+        } catch (IOException e) {
+            throw new UncheckedIOException("保存底本文件失败", e);
+        }
+    }
+
+    private byte[] readFile(Path path) {
+        try {
+            return Files.readAllBytes(path);
+        } catch (IOException e) {
+            throw new UncheckedIOException("读取底本文件失败", e);
+        }
+    }
+
+    private void deleteFile(String taskId) {
+        try {
+            Files.deleteIfExists(uploadPath(taskId));
+        } catch (IOException e) {
+            log.warn("底本临时文件删除失败 taskId={}", taskId, e);
+        }
+    }
+
+    private Path uploadPath(String taskId) {
+        return uploadDir.resolve(taskId + ".txt");
+    }
+
+    private static final class QualityGateFailure extends RuntimeException {
+        private final List<String> items;
+
+        private QualityGateFailure(List<String> items) {
+            super(String.join("；", items));
+            this.items = items;
+        }
+    }
+}

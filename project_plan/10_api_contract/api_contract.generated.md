@@ -4,7 +4,7 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 9f96fd14c9f27bd4 -->
+<!-- SOURCE_HASH: 2bb75310760e98a1 -->
 
 ## 事实源与权威边界
 
@@ -35,7 +35,7 @@
 
 ### `POST /api/app/auth/login`
 
-小程序 `code` 换令牌；首次登录自动建用户
+`grantType=password` 时以账号口令换令牌（首版唯一方式）；`grantType` 预留给后续登录提供方，不新增端点
 
 - **覆盖需求**：`FR-701`
 
@@ -44,29 +44,34 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `grantType` | string | 否 | 省略按 `password`；其他值返 `1001`（首版只做账号口令） |
+| `account` | string | 是 | 登录标识，落 `app_user.openid` |
+| `password` | string | 是 | 明文只在传输层出现，服务端只存 bcrypt |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `token` | string | JWT（HS256），放在 `Authorization: Bearer <token>` |
+| `tokenType` | string | 固定 `Bearer` |
+| `expiresAt` | string | ISO-8601，默认 120 分钟后 |
+| `user.userId` | string | `app_user.id` |
+| `user.account` | string | 登录标识 |
+| `user.role` | string | `学习者`／`管理员` |
+
+失败：凭证错误 HTTP 401 + `code=2001`，账号不存在与口令错误提示相同；锁定 `code=3005`（HTTP 200）。
 <!-- HAND:END -->
 
 ### `POST /api/app/auth/bind`
 
-用 PC 端显示的 6 位绑定码把小程序账号并入 PC 账号
+把小程序端身份并入已有 PC 账号：PC 端显示 6 位绑定码，小程序端提交绑定码
 
 - **覆盖需求**：`FR-701`
 
 <!-- HAND:BEGIN POST /api/app/auth/bind -->
-#### 请求
+#### 说明
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-
-#### 响应 `data`
-
-| 字段 | 类型 | 说明 |
-|---|---|---|
+本轮不实现（FR-701 只验 PC 账号口令登录）。原因：首版没有小程序 `openid` 登录，也没有绑定码存储，绑定码的生成与核销没有落点；端点保留在契约中，等小程序补充端落地时再补请求／响应字段。
 <!-- HAND:END -->
 
 ### `GET /api/app/auth/me`
@@ -78,13 +83,17 @@
 <!-- HAND:BEGIN GET /api/app/auth/me -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无参数；身份取自令牌。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `userId` | string | `app_user.id` |
+| `account` | string | 登录标识 |
+| `role` | string | `学习者`／`管理员` |
+
+"已绑定端"随 M-12 的绑定关系落地后再补，本版不返回占位值。未登录 401 + `2001`。
 <!-- HAND:END -->
 
 ### `POST /api/admin/auth/login`
@@ -98,11 +107,14 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `account` | string | 是 | 管理员登录名（`app_user.openid`） |
+| `password` | string | 是 | 明文只用于校验 bcrypt |
 
 #### 响应 `data`
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
+与 `POST /api/app/auth/login` 相同：`{token, tokenType, expiresAt, user:{userId, account, role}}`，其中 `role` 必为 `管理员`。
+
+失败：口令错误 HTTP 401 + `2001`（不区分账号是否存在）；连续失败 5 次锁定，返 `3005`，锁定期间正确口令也拒绝。成功与失败都写 `audit_log`。
 <!-- HAND:END -->
 
 ### `POST /api/admin/auth/logout`
@@ -114,13 +126,11 @@
 <!-- HAND:BEGIN POST /api/admin/auth/logout -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无参数；身份取自令牌。
 
 #### 响应 `data`
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
+无（`data` 为 `null`）。副作用：把令牌 `jti` 写入 `revoked_token`，同一令牌此后立即 401；并写一条"管理员登出"审计。
 <!-- HAND:END -->
 
 ### `GET /api/admin/audit-logs`
@@ -134,11 +144,32 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `actorId` | string | 否 | 操作人标识，精确匹配 |
+| `action` | string | 否 | 动作，精确匹配；未知值返回空列表，不报错 |
+| `targetType` | string | 否 | 对象类型，精确匹配 |
+| `targetId` | string | 否 | 对象标识，精确匹配 |
+| `from` | string | 否 | 起始时间，含端点；带时区的 ISO-8601，如 `2026-12-01T00:00:00+08:00`（URL 中 `+` 编码为 `%2B`） |
+| `to` | string | 否 | 结束时间，含端点；格式同 `from` |
+| `page` | int | 否 | 页码，默认 1，从 1 起 |
+| `size` | int | 否 | 每页条数，默认 20，上限 100 |
 
 #### 响应 `data`
 
+`PageResult`：`{list, total, page, size}`，按 `createdAt` 倒序、同刻按 `logId` 倒序。
+
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `logId` | string | 审计记录标识 |
+| `actorId` | string\|null | 操作人；系统任务为空 |
+| `actorAccount` | string\|null | 操作人登录名（左连接 `app_user.openid`，账号已删则为空） |
+| `action` | string | 动作，如 `管理员登录`、`IMPORT_CREATE`、`GAP_STATUS_CHANGE` |
+| `targetType` | string | 对象类型 |
+| `targetId` | string\|null | 对象标识 |
+| `resultSummary` | string\|null | 结果摘要，不含正文与密钥 |
+| `detail` | object\|null | 结构化补充，返回 JSON 对象而非字符串 |
+| `createdAt` | string | 记录时间，ISO-8601 带时区 |
+
+错误：分页越界 `1002`；时间格式非法或 `from` 晚于 `to` 返 `1001`；学习者 `403`＋`2002`；匿名 `401`＋`2001`。
 <!-- HAND:END -->
 
 ## 书目与申请（UC-01、UC-02）
@@ -475,7 +506,7 @@
 
 ### `PUT /api/app/progress`
 
-记录最后阅读位置
+记录最后阅读位置（归 M-12，唯一写者是 `reading_progress`）
 
 - **覆盖需求**：`FR-203`、`FR-702`
 
@@ -484,11 +515,20 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `bookId` | string | 是 | 目标书 `book.id` |
+| `chapterId` | string | 是 | 目标章 `chapter.id`，必须属于该书 |
+| `unitId` | string | 是 | 最后阅读单元 `content_unit.id`，必须属于该书该章 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `bookId` | string | 回显 |
+| `chapterId` | string | 回显 |
+| `unitId` | string | 回显 |
+| `updatedAt` | string | ISO-8601 写入时刻 |
+
+每用户一行，重复提交覆盖；单元不存在 `3001`，书／章不匹配 `1001`，书未入库 `3005`，缺参 `1001`。
 <!-- HAND:END -->
 
 ## 检索（UC-06～UC-09、UC-17）
@@ -505,11 +545,21 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `q` | string | 是 | 检索词，按 M-06 归一后匹配；空白或归一后为空返 `1001` |
+| `scope` | string | 否 | `all／units／formulas／cases`，默认 `all`；非法值返 `1001` |
+| `bookId` | string | 否 | 限定单本已入库书；书不存在 `3001`、未入库 `3005` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `query` | string | 原样检索词（展示用，不含归一值） |
+| `scope` | string | 本次生效的 scope |
+| `groups.units[]` | array | `{unitId, displayText, sourceNature, source}`；`其他（非正文）` 与性质未确认的单元不出现 |
+| `groups.formulas[]` | array | `{formulaId, name, source}`；方名或别名归一值等值命中 |
+| `groups.cases[]` | array | `{caseId, unitId, displayText, source}`；只列性质为 `医案` 的单元 |
+| `truncated` | object | `{units, formulas, cases}` 布尔；每类上限 20 条，超出为 `true` |
+| `source` | object | `{bookTitle, chapterTitle, clauseNo, quotedFrom}`；缺书名／篇名／片段的单条不返回 |
 <!-- HAND:END -->
 
 ### `GET /api/app/formulas?name=`
@@ -524,11 +574,15 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `name` | string | 是 | 方名，可与 `herb` 二选一；两者同缺或同给返 `1001` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `query` | string | 原样方名 |
+| `groups[]` | array | `{bookId, bookTitle, items:[{formulaId, name, source}]}`；同名列多书分组、不合并 |
+| `truncated` | boolean | 命中超过 50 条时为 `true` |
 <!-- HAND:END -->
 
 ### `GET /api/app/formulas?herb=`
@@ -542,11 +596,16 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `herb` | string | 是 | 药味标准名或异名；可与 `name` 二选一 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `query` | string | 原样药味 |
+| `herb` | object | `{herbId, name}`；词表未命中时为 `null` |
+| `groups[]` | array | `{bookId, bookTitle, items:[{formulaId, name, source}]}` |
+| `truncated` | boolean | 命中超过 50 条时为 `true` |
 <!-- HAND:END -->
 
 ### `GET /api/app/formulas/{id}`
@@ -560,11 +619,16 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `id` | path string | 是 | 方剂标识；不存在 `3001`、未入库 `3005` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `formulaId`／`name`／`bookId`／`bookTitle` | string | 本方与所属书目 |
+| `composition[]` | array | `{herbId, name, dosageText}`；按 `seq`，用量只给原文表述 |
+| `citations[]` | array | `{unitId, displayText, source}`；只取 `is_primary` 且为 `典籍原文` 的记载 |
+| `otherBooks[]` | array | `{formulaId, name, bookId, bookTitle, composition, citations}`；他书并列，不合并、不取标准组成 |
 <!-- HAND:END -->
 
 ### `POST /api/app/formulas/compare`
@@ -578,11 +642,15 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `ids` | string[] | 是 | 2～4 个方剂标识且不得重复；否则 `1001`；任一方不存在 `3001`、未入库 `3005` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `formulas[]` | array | `{formulaId, name, bookId, bookTitle, source}`；按请求顺序 |
+| `rows[]` | array | `{herbId, name, shared, cells:[{formulaId, present, dosageText}]}`；行序按首个方剂的组成顺序 |
+| `shared` | boolean | 所有选中方剂都含该味药时为 `true`（共同项），否则为差异项 |
 <!-- HAND:END -->
 
 ### `GET /api/app/cases/{id}`
@@ -596,11 +664,17 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `id` | path string | 是 | 医案标识；不存在 `3001`、所属书未入库 `3005` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `caseId`／`unitId` | string | 医案与承载正文的单元 |
+| `displayText` | string | 原样正文（BR-03） |
+| `sourceNature` | string | 应为 `医案` |
+| `source` | object | 出处块 `{bookTitle, chapterTitle, clauseNo, quotedFrom}` |
+| `formulas[]` | array | `{formulaId, name, citations}`；只给所用方与相关条文，无结论／建议字段（FR-309） |
 <!-- HAND:END -->
 
 ### `GET /api/app/cases?formulaId=`
@@ -614,11 +688,15 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `formulaId` | string | 是 | 缺失返 `1001`；方不存在 `3001`、未入库 `3005` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `formula` | object | `{formulaId, name}` |
+| `cases[]` | array | `{caseId, unitId, displayText, sourceNature, source, formulas:[{formulaId, name}]}` |
+| `truncated` | boolean | 命中超过 50 条时为 `true` |
 <!-- HAND:END -->
 
 ## 练习与复习（UC-10、UC-11）
@@ -637,11 +715,20 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `type` | string | 是 | `选择题／组成匹配／类方比较`，须在 `question_type` 中启用；缺失或停用返 `1001` |
+| `bookId` | string | 否 | 范围：书；书不存在 `3001`、未入库 `3005` |
+| `chapterId` | string | 否 | 范围：章（含子章）；与 `formulaId` 互斥，同给返 `1001` |
+| `formulaId` | string | 否 | 范围：方；方不存在 `3001`、未入库 `3005` |
+| `size` | integer | 否 | 题量，默认 10，取值 1～20；越界返 `1001` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `type` | string | 本次题型 |
+| `count` | integer | 实际生成或复用的题数 |
+| `questions[]` | array | `{questionId, type, stem, options:[{id, text}]}`；**不含 `answerKey`** |
+| `questions[].options` | array | 2～4 个选项，`id` 为 `A～D`；正确项位置由指纹决定 |
 <!-- HAND:END -->
 
 ### `POST /api/app/exercises/{id}/answer`
@@ -655,11 +742,19 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `optionId` | string | 是 | 该题 `options` 中的选项 id；缺失或不在此题返 `1001` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `questionId` | string | 题目标识；不存在返 `3001` |
+| `correct` | boolean | 选项 id 是否等于 `answer_key`，无部分分 |
+| `selectedOptionId` | string | 用户所选选项 id |
+| `correctOptionId` | string | 正解选项 id |
+| `correctText` | string | 正解文本 |
+| `evidence[]` | array | `{unitId, displayText, source}`；出处块 `{bookTitle, chapterTitle, clauseNo, quotedFrom}` |
+| `review` | object/null | `null` 表示本次没有产生或推进复习条目；否则 `{objectType, objectId, intervalIndex, intervalDays, dueAt}` |
 <!-- HAND:END -->
 
 ### `GET /api/app/reviews/due?limit=`
@@ -673,11 +768,15 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `limit` | integer | 否 | 默认 20，取值 1～50；越界返 `1001` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `list[]` | array | `{reviewItemId, objectType, objectId, intervalIndex, intervalDays, dueAt, source, question}`；按 `dueAt` 升序，取 `dueAt ≤ 现在` |
+| `list[].question` | object/null | `{questionId, type, stem, options:[{id, text}]}`；**不带 `answerKey`**；无有效题目时为 `null` |
+| `count` | integer | 本次返回条数；到期为空时 `list` 为空数组、`code=0`，不返 `3002` |
 <!-- HAND:END -->
 
 ### `GET /api/app/reviews/summary`
@@ -691,11 +790,14 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| — | — | — | 无请求参数，用户取自令牌主体 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `dueCount` | integer | `dueAt ≤ 现在` 的复习条目数 |
+| `streakDays` | integer | 东八区有作答的日期，从今天（今天无作答则从昨天）向前连续计数 |
 <!-- HAND:END -->
 
 ## 提问与缺口（UC-12、UC-13）
@@ -713,11 +815,21 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `question` | string | 是 | 问题原文；归一后不能为空，否则 `1001` |
+| `anchor` | object | 否 | 上下文锚 `{unitId?, bookId?}`；单元不存在 `3001`、书未入库 `3005`、两者不一致 `1001` |
+| `anchor.unitId` | string | 否 | 当前阅读／检索的单元标识，作为首条依据 |
+| `anchor.bookId` | string | 否 | 限定检索书目 |
+| `clientRequestId` | string | 否 | 幂等键，≤64 字符；省略时服务端生成，用于缺口 10 分钟去重 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `status` | string | `answered`／`degraded`／`refused`，三值互斥（表 5-1） |
+| `answer` | object\|null | `answered` 时 `{segments:[{text,citations:[{unitId,bookTitle,chapterTitle,clauseNo}]}]}`；其余为 `null` |
+| `sources` | array | `[{unitId,displayText,source}]`；`refused` 为空数组，其余至少 1 条；`source` 同阅读／检索的出处块 |
+| `notice` | string\|null | `degraded`：`仅提供原文与出处`（R3）或 `本次未提供解释`（R5）；`refused`：含"换用更具体的篇名或方名"的提示；`answered` 为 `null` |
+| `gapId` | string\|null | R1／R2／R4 拒答的缺口号；R7 全部剔除时与 `answered`／`degraded` 均为 `null` |
 <!-- HAND:END -->
 
 ### `POST /api/app/gaps`
@@ -732,11 +844,18 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `questionText` | string | 是 | 问题原文；空白 `1001` |
+| `bookId` | string | 否 | 涉及书目；不存在 `3001` |
+| `clientRequestId` | string | 否 | 幂等键，≤64 字符；10 分钟内相同返回原缺口行 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `gapId` | string | 缺口标识 |
+| `status` | string | 固定 `待处理`，待 `PATCH /api/admin/gaps/{id}` 推进 |
+| `checkStatus` | string | `待检`／`通过`；当前检测未接入，一律 `待检`，管理员队列不可见（FR-902） |
+| `queuedAt` | string | 入队时间（ISO 8601） |
 <!-- HAND:END -->
 
 ## 治理（UC-14）
@@ -752,11 +871,26 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `status` | string | 否 | `待处理`／`已补`／`不可补`；其他取值 `1001` |
+| `overdue` | string | 否 | `true` 只返回「待处理且入队超过 7 个自然日」；`false` 或省略不筛；其他取值 `1001` |
 
 #### 响应 `data`
 
+数组，按 `queuedAt` 升序；只含 `checkStatus='通过'` 的记录（待检不可见）。
+
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `gapId` | string | 缺口标识 |
+| `questionText` | string | 问题原文 |
+| `bookId` | string\|null | 涉及书目 |
+| `bookTitle` | string\|null | 书名；`bookId` 为空时也为空 |
+| `checkStatus` | string | 固定 `通过` |
+| `status` | string | `待处理`／`已补`／`不可补` |
+| `queuedAt` | string | 入队时间（ISO 8601） |
+| `handler` | string\|null | 处理人标识 |
+| `handledAt` | string\|null | 处理时间 |
+| `handleResult` | string\|null | 处理结果／理由 |
+| `overdue` | boolean | 是否「待处理且超过 7 个自然日」 |
 <!-- HAND:END -->
 
 ### `GET /api/admin/conflicts?status=&overdue=`
@@ -770,11 +904,28 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `status` | string | 否 | `已检出`／`已确认差异`／`已修正`／`已驳回`；其他取值 `1001` |
+| `overdue` | string | 否 | `true` 只返回「已检出且检出超过 7 个自然日」；`false` 或省略不筛；其他取值 `1001` |
 
 #### 响应 `data`
 
+数组，按 `createdAt` 升序。`values` 与 `sources` 等长且一一对应；**没有「胜出值」字段**（BR-07、FR-607）。
+
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `conflictId` | string | 冲突标识 |
+| `entityType` | string | `formula`／`herb`／`content_unit` |
+| `entityId` | string | 实体标识 |
+| `entityName` | string\|null | 方名或药名；`content_unit` 为 `null` |
+| `field` | string | 冲突字段名 |
+| `values` | array | 各来源的取值，原样并列 |
+| `sources` | array | 各取值来源，与 `values` 一一对应 |
+| `status` | string | `已检出`／`已确认差异`／`已修正`／`已驳回` |
+| `createdAt` | string | 检出时间（ISO 8601） |
+| `handler` | string\|null | 处理人标识 |
+| `handledAt` | string\|null | 处理时间 |
+| `handleResult` | string\|null | 处理结果／理由 |
+| `overdue` | boolean | 是否「已检出且超过 7 个自然日」 |
 <!-- HAND:END -->
 
 ### `PATCH /api/admin/gaps/{id}`
@@ -788,11 +939,20 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `status` | string | 是 | 只接受 `已补`／`不可补`；含 `待处理` 在内的其他值 `1001` |
+| `result` | string | 是 | 处理结果；`不可补` 时即理由，空白 `1001` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `gapId` | string | 缺口标识 |
+| `status` | string | 推进后的状态 |
+| `handler` | string | 处理人；取令牌主体 |
+| `handledAt` | string | 处理时间 |
+| `handleResult` | string | 处理结果／理由 |
+
+错误：缺口不存在或未过检测 `3001`；已非 `待处理` `3005`。
 <!-- HAND:END -->
 
 ### `PATCH /api/admin/conflicts/{id}`
@@ -806,11 +966,20 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `status` | string | 是 | 只接受 `已确认差异`／`已修正`／`已驳回`；其他值 `1001` |
+| `result` | string | 是 | 处理结果／理由，空白 `1001` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `conflictId` | string | 冲突标识 |
+| `status` | string | 推进后的状态 |
+| `handler` | string | 处理人；取令牌主体 |
+| `handledAt` | string | 处理时间 |
+| `handleResult` | string | 处理结果／理由 |
+
+错误：冲突不存在 `3001`；已非 `已检出` `3005`。只推进状态，不合并取值；正文修正走 `PATCH /api/admin/units/{id}`。
 <!-- HAND:END -->
 
 ## 学习记录（FR-703～FR-705）
@@ -824,13 +993,17 @@
 <!-- HAND:BEGIN GET /api/app/favorites -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无查询参数。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `[]` | array | 本人收藏，按 `createdAt` 倒序；无收藏为空数组 |
+| `[].id` | string | 收藏行标识 |
+| `[].targetType` | string | `content_unit`／`formula`／`case_record` |
+| `[].targetId` | string | 目标对象标识 |
+| `[].createdAt` | string | ISO-8601 |
 <!-- HAND:END -->
 
 ### `POST /api/app/favorites`
@@ -844,11 +1017,19 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `targetType` | string | 是 | 三选一：`content_unit`／`formula`／`case_record` |
+| `targetId` | string | 是 | 目标对象标识，必须存在 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `id` | string | 收藏行标识；重复收藏返回原行 |
+| `targetType` | string | 回显 |
+| `targetId` | string | 回显 |
+| `createdAt` | string | ISO-8601 |
+
+类型越界 `1001`，目标不存在 `3001`；同一（用户、类型、对象）重复提交幂等返原行。
 <!-- HAND:END -->
 
 ### `DELETE /api/app/favorites/{id}`
@@ -862,11 +1043,16 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `id` | string | 是 | 路径参数，收藏行标识 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `id` | string | 被删除的收藏行标识 |
+| `deleted` | boolean | 固定 `true` |
+
+不存在或属于他人一律 `3001`，不区分"不存在"与"无权"。
 <!-- HAND:END -->
 
 ### `GET /api/app/notes`
@@ -878,13 +1064,19 @@
 <!-- HAND:BEGIN GET /api/app/notes -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无查询参数。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `[]` | array | 本人笔记，按 `updatedAt` 倒序；无笔记为空数组 |
+| `[].id` | string | 笔记标识 |
+| `[].targetType` | string | `content_unit`／`formula`／`case_record` |
+| `[].targetId` | string | 目标对象标识 |
+| `[].text` | string | 笔记正文 |
+| `[].createdAt` | string | ISO-8601 |
+| `[].updatedAt` | string | ISO-8601 |
 <!-- HAND:END -->
 
 ### `POST /api/app/notes`
@@ -898,11 +1090,22 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `targetType` | string | 是 | 三选一：`content_unit`／`formula`／`case_record` |
+| `targetId` | string | 是 | 目标对象标识，必须存在 |
+| `text` | string | 是 | 笔记正文，非空白 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `id` | string | 笔记标识 |
+| `targetType` | string | 回显 |
+| `targetId` | string | 回显 |
+| `text` | string | 回显 |
+| `createdAt` | string | ISO-8601 |
+| `updatedAt` | string | ISO-8601 |
+
+类型越界或正文空白 `1001`，目标不存在 `3001`。
 <!-- HAND:END -->
 
 ### `PATCH /api/app/notes/{id}`
@@ -916,11 +1119,14 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `id` | string | 是 | 路径参数，笔记标识 |
+| `text` | string | 是 | 新正文，非空白 |
 
 #### 响应 `data`
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
+同 `POST /api/app/notes` 的响应对象。
+
+不存在或属于他人 `3001`，正文空白 `1001`。
 <!-- HAND:END -->
 
 ### `DELETE /api/app/notes/{id}`
@@ -934,11 +1140,16 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `id` | string | 是 | 路径参数，笔记标识 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `id` | string | 被删除的笔记标识 |
+| `deleted` | boolean | 固定 `true` |
+
+不存在或属于他人 `3001`。
 <!-- HAND:END -->
 
 ### `GET /api/app/wrong-answers?page=`
@@ -952,29 +1163,42 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `page` | integer | 否 | 默认 1，`page<1` 返 `1002`；`size` 固定 20 |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `list[]` | array | `{questionId, type, stem, wrongCount, lastWrongAt, unitId, displayText, source}`；按题目去重、最近答错时间倒序 |
+| `total` | integer | 去重后的错题数 |
+| `page` | integer | 当前页码 |
+| `size` | integer | 固定 20 |
+| `list[].source` | object | `{bookTitle, chapterTitle, clauseNo, quotedFrom}`；对应原文出处 |
 <!-- HAND:END -->
 
 ### `DELETE /api/app/me/learning-records`
 
-删除本人全部学习记录（进度、作答、错题、复习状态）；收藏与笔记由各自端点删除，不在此列（`FR-705`）
+删除本人全部学习记录（进度、收藏、笔记、作答、复习五类行）；账号保留（`FR-705`、DR-07、DR-13）
 
 - **覆盖需求**：`FR-705`
 
 <!-- HAND:BEGIN DELETE /api/app/me/learning-records -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无请求体。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `deleted` | object | 各表删除行数 |
+| `deleted.reviewItems` | number | `review_item` 删除行数 |
+| `deleted.attempts` | number | `attempt` 删除行数 |
+| `deleted.favorites` | number | `favorite` 删除行数 |
+| `deleted.notes` | number | `note` 删除行数 |
+| `deleted.progress` | number | `reading_progress` 删除行数 |
+
+同一事务删除本人五类行，账号保留；未登录 401＋`2001`。
 <!-- HAND:END -->
 
 ## 变更记录
