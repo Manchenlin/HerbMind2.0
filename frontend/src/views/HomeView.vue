@@ -89,7 +89,7 @@ const modules: Array<{
   { name: '检索', to: '/search', step: '01 找', color: 'linear-gradient(150deg,#3A82A8,#1B4F6E)',
     paths: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z', 'M16 16l5 5'],
     desc: '按方名、症状、原文快速找方剂与条文' },
-  { name: '典籍', to: '/library', step: '02 读', color: 'linear-gradient(150deg,#C0564A,#8E2A22)',
+  { name: '典籍', to: '/', step: '02 读', color: 'linear-gradient(150deg,#C0564A,#8E2A22)',
     paths: ['M12 6c-2-1.5-5-2-9-1v13c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Z', 'M12 6v13'],
     desc: '按章节精读伤寒论、金匮要略原文' },
   { name: '医案', to: '/cases', step: '03 案', color: 'linear-gradient(150deg,#B07A52,#7E4B2C)',

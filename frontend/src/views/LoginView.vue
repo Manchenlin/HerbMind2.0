@@ -111,7 +111,7 @@ async function doAuth(what: string) {
     // 只存 token，前端不解析 JWT（用户上下文由网关解析注入）
     localStorage.setItem('token', res.token)
     toast(`${what}成功，正在进入…`)
-    router.push('/library')
+    router.push('/')
   } catch (e: any) {
     // request 拦截器已把 code!=0 转成 Error(msg)，这里直接取
     const msg = e?.message || `${what}失败，请稍后重试`
