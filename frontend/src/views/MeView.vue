@@ -25,6 +25,10 @@
         <div class="me-actions">
           <RouterLink class="me-btn solid" to="/train">去练习台</RouterLink>
           <RouterLink class="me-btn ghost" to="/me/profile">学习档案 →</RouterLink>
+          <!-- 退出登录：清掉本地 token 与选书状态。
+               后端换库/重置后旧 token 里的 userId 在新库里不存在，
+               会一路走到写接口触发外键报错；这里给一条自救出口。 -->
+          <button class="me-btn ghost" type="button" @click="logout">退出登录</button>
         </div>
       </div>
       <div class="me-hero-art" aria-hidden="true">
@@ -128,7 +132,20 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { getMeDashboard, type MeDashboard, type RadarItem } from '@/api/me'
+
+const router = useRouter()
+
+/* ---------- 退出登录 ----------
+   只清本地登录态，不调后端。清 token 是必须的；bookId/bookTitle 是「选书」
+   这一步的上下文，换账号后没有意义，一并清掉，回到书库重新选。 */
+function logout() {
+  localStorage.removeItem('token')
+  localStorage.removeItem('bookId')
+  localStorage.removeItem('bookTitle')
+  router.push('/login')
+}
 
 /* ---------- 状态 ---------- */
 const dash = ref<MeDashboard | null>(null)
@@ -162,43 +179,43 @@ const entries = computed(() => [
   {
     to: '/me/favorites',
     name: '收藏夹',
+    color: 'linear-gradient(150deg,#4A94FF,#1F6FE8)',
     meta: `${shortcuts.value.favorites} 条收藏`,
-    color: 'linear-gradient(150deg,#3A82A8,#1B4F6E)',
     paths: ['M12 4l2.4 5.2 5.6.8-4.1 3.9 1 5.6L12 16.8 7.1 19.5l1-5.6L4 10l5.6-.8Z']
   },
   {
     to: '/me/notes',
     name: '我的笔记',
+    color: 'linear-gradient(150deg,#5C8CFF,#3A63E0)',
     meta: `${shortcuts.value.notes} 条笔记`,
-    color: 'linear-gradient(150deg,#6E6482,#433C55)',
     paths: ['M4 20h4l10-10-4-4L4 16v4Z', 'M14 6l4 4']
   },
   {
     to: '/me/wrong',
     name: '错题本',
+    color: 'linear-gradient(150deg,#FF7A9C,#E8426B)',
     meta: `${shortcuts.value.wrong} 题待复习`,
-    color: 'linear-gradient(150deg,#C0564A,#8E2A22)',
     paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'm9 9 6 6', 'm15 9-6 6']
   },
   {
     to: '/me/collection',
     name: '我的方证库',
+    color: 'linear-gradient(150deg,#4CC85E,#22923C)',
     meta: '按方看掌握度',
-    color: 'linear-gradient(150deg,#5C8A6A,#33563F)',
     paths: ['M12 3 3 8l9 5 9-5-9-5Z', 'm3 13 9 5 9-5']
   },
   {
     to: '/me/path',
     name: '学习路径',
+    color: 'linear-gradient(150deg,#FFB74D,#F08A00)',
     meta: '下一步练什么',
-    color: 'linear-gradient(150deg,#C09A4E,#8A6828)',
     paths: ['M6 3v18', 'M6 4h9l-2 4 2 4H6']
   },
   {
     to: '/discuss',
     name: '讨论区',
+    color: 'linear-gradient(150deg,#8E7CF7,#5B49E0)',
     meta: '方证辨疑',
-    color: 'linear-gradient(150deg,#8A7F63,#5A5240)',
     paths: ['M4 5h16v11H9l-5 4V5Z', 'M8 9h8', 'M8 12h5']
   }
 ])
@@ -372,6 +389,10 @@ onMounted(load)
   border-radius: 999px;
   font-size: 14px;
   font-weight: 700;
+  /* 「退出登录」用的是 <button>，不补这两条会继承浏览器默认字体和箭头光标，
+     和旁边两个 RouterLink 摆在一起会明显不一致 */
+  font-family: inherit;
+  cursor: pointer;
   transition: transform 0.18s var(--ease), background 0.18s var(--ease);
 }
 

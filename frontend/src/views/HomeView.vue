@@ -86,28 +86,28 @@ function goSearch() {
 const modules: Array<{
   name: string; to: string; color: string; paths: string[]; step: string; desc: string
 }> = [
-  { name: '检索', to: '/search', step: '01 找', color: 'linear-gradient(150deg,#3A82A8,#1B4F6E)',
+  { name: '检索', to: '/search', step: '01 找', color: 'linear-gradient(150deg,#4A94FF,#1F6FE8)',
     paths: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z', 'M16 16l5 5'],
     desc: '按方名、症状、原文快速找方剂与条文' },
-  { name: '典籍', to: '/', step: '02 读', color: 'linear-gradient(150deg,#C0564A,#8E2A22)',
+  { name: '典籍', to: '/', step: '02 读', color: 'linear-gradient(150deg,#5C8CFF,#3A63E0)',
     paths: ['M12 6c-2-1.5-5-2-9-1v13c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Z', 'M12 6v13'],
     desc: '按章节精读伤寒论、金匮要略原文' },
-  { name: '医案', to: '/cases', step: '03 案', color: 'linear-gradient(150deg,#B07A52,#7E4B2C)',
+  { name: '医案', to: '/cases', step: '03 案', color: 'linear-gradient(150deg,#FF7A9C,#E8426B)',
     paths: ['M7 3h7l4 4v14H7V3Z', 'M14 3v4h4', 'M10 12h6', 'M10 16h4'],
     desc: '290 例真实医案，看方证如何用在人身上' },
-  { name: '图谱', to: '/graph', step: '04 看', color: 'linear-gradient(150deg,#5C8A6A,#33563F)',
+  { name: '图谱', to: '/graph', step: '04 看', color: 'linear-gradient(150deg,#4CC85E,#22923C)',
     paths: ['M12 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z', 'M5 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z', 'M19 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z', 'm10.3 7.5-4 6.8', 'm13.7 7.5 4 6.8'],
     desc: '可视化方剂与药味的关联关系' },
-  { name: '练习', to: '/train', step: '05 练', color: 'linear-gradient(150deg,#C09A4E,#8A6828)',
+  { name: '练习', to: '/train', step: '05 练', color: 'linear-gradient(150deg,#FFB74D,#F08A00)',
     paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 7v5l3.5 2'],
     desc: '按章节做题，附解析与错题汇总' },
-  { name: '问答', to: '/ask', step: '06 问', color: 'linear-gradient(150deg,#6E6482,#433C55)',
+  { name: '问答', to: '/ask', step: '06 问', color: 'linear-gradient(150deg,#8E7CF7,#5B49E0)',
     paths: ['M4 5h16v11H9l-5 4V5Z', 'M8 9h8', 'M8 12h5'],
     desc: '用自然语言提问，答案附典籍出处' },
-  { name: '每日', to: '/daily', step: '07 荐', color: 'linear-gradient(150deg,#A9553F,#74301F)',
+  { name: '每日', to: '/daily', step: '07 荐', color: 'linear-gradient(150deg,#F4634A,#D9331A)',
     paths: ['M8 3v4', 'M16 3v4', 'M4 8h16', 'M5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8', 'M9 14h6'],
     desc: '每天一首方，配原文、主治与真实医案' },
-  { name: '我的', to: '/me', step: '08 我', color: 'linear-gradient(150deg,#7D776A,#454035)',
+  { name: '我的', to: '/me', step: '08 我', color: 'linear-gradient(150deg,#9AA3B0,#6B7482)',
     paths: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M4 21c0-4 3.6-7 8-7s8 3 8 7'],
     desc: '登录状态、学习记录、收藏与笔记' }
 ]
@@ -159,7 +159,7 @@ const more = [
 .section-title p{margin:0;color:var(--text-3);font-size:14px}
 
 /* 八个核心功能卡：4×2 大卡片 */
-.portal-grid{margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,1.6vw,22px)}
+.portal-grid{margin:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(16px,2vw,28px)}
 .portal-card{
   position:relative;min-height:302px;padding:34px 18px 28px;border-radius:26px;
   background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.9);
