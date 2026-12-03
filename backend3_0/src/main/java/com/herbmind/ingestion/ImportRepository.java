@@ -31,7 +31,7 @@ public class ImportRepository {
     }
 
     public record TaskRow(String id, String bookId, String status, String stage,
-                          int totalUnits, int dedupCount, int fragmentCount,
+                          int totalUnits, int dedupCount, int fragmentCount, int tableCount,
                           BigDecimal naturePrefillRate, BigDecimal vocabMatchRate,
                           int collisionPendingCount, String errorKind, String idempotencyKey,
                           OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt) {
@@ -58,7 +58,7 @@ public class ImportRepository {
 
     private Optional<TaskRow> queryTask(String where, Object arg) {
         List<TaskRow> rows = jdbc.query(
-                "SELECT id, book_id, status, stage, total_units, dedup_count, fragment_count,"
+                "SELECT id, book_id, status, stage, total_units, dedup_count, fragment_count, table_count,"
                         + " nature_prefill_rate, vocab_match_rate, collision_pending_count,"
                         + " error_kind, idempotency_key, created_at, started_at, finished_at"
                         + " FROM import_task " + where,
@@ -70,6 +70,7 @@ public class ImportRepository {
                         rs.getInt("total_units"),
                         rs.getInt("dedup_count"),
                         rs.getInt("fragment_count"),
+                        rs.getInt("table_count"),
                         rs.getBigDecimal("nature_prefill_rate"),
                         rs.getBigDecimal("vocab_match_rate"),
                         rs.getInt("collision_pending_count"),
@@ -91,12 +92,12 @@ public class ImportRepository {
                 status, taskId);
     }
 
-    public void finishTask(String taskId, ImportDraft draft) {
+    public void finishTask(String taskId, ImportDraft draft, int tableCount) {
         jdbc.update("UPDATE import_task SET status = '已完成', finished_at = now(),"
-                        + " total_units = ?, dedup_count = ?, fragment_count = ?,"
+                        + " total_units = ?, dedup_count = ?, fragment_count = ?, table_count = ?,"
                         + " nature_prefill_rate = ?, vocab_match_rate = ?, collision_pending_count = ?"
                         + " WHERE id = ?",
-                draft.totalUnits(), draft.dedupCount, draft.fragmentCount,
+                draft.totalUnits(), draft.dedupCount, draft.fragmentCount, tableCount,
                 draft.naturePrefillRate, draft.vocabMatchRate, draft.collisions.size(), taskId);
     }
 
@@ -107,7 +108,7 @@ public class ImportRepository {
 
     public void resetTask(String taskId) {
         jdbc.update("UPDATE import_task SET status = '排队', stage = NULL, started_at = NULL,"
-                + " finished_at = NULL, total_units = 0, dedup_count = 0, fragment_count = 0,"
+                + " finished_at = NULL, total_units = 0, dedup_count = 0, fragment_count = 0, table_count = 0,"
                 + " nature_prefill_rate = NULL, vocab_match_rate = NULL, collision_pending_count = 0,"
                 + " error_kind = NULL WHERE id = ?", taskId);
     }
@@ -177,9 +178,18 @@ public class ImportRepository {
         return jdbc.queryForObject("SELECT id FROM herb WHERE norm_name = ?", String.class, normName);
     }
 
-    public void insertFormulaHerb(String id, String formulaId, String herbId, int seq) {
+    public void insertFormulaHerb(String id, String formulaId, String herbId, String dosageText, int seq) {
         jdbc.update("INSERT INTO formula_herb (id, formula_id, herb_id, dosage_text, seq)"
-                + " VALUES (?, ?, ?, NULL, ?)", id, formulaId, herbId, (short) seq);
+                + " VALUES (?, ?, ?, ?, ?)", id, formulaId, herbId, dosageText, (short) seq);
+    }
+
+    public void insertCaseRecord(String id, String unitId) {
+        jdbc.update("INSERT INTO case_record (id, unit_id) VALUES (?, ?)", id, unitId);
+    }
+
+    public void insertCaseFormula(String id, String caseId, String formulaId) {
+        jdbc.update("INSERT INTO case_formula (id, case_id, formula_id) VALUES (?, ?, ?)",
+                id, caseId, formulaId);
     }
 
     public void insertMention(String id, String unitId, String formulaId, boolean primary) {
@@ -195,6 +205,11 @@ public class ImportRepository {
 
     /** 整批重试前清半成品：先删引用方，再删被引用方，避免外键挡路。冲突由 M-11 的 ConflictWriter 清理。 */
     public void deleteBookContent(String bookId) {
+        jdbc.update("DELETE FROM case_formula WHERE case_id IN"
+                + " (SELECT id FROM case_record WHERE unit_id IN"
+                + " (SELECT id FROM content_unit WHERE book_id = ?))", bookId);
+        jdbc.update("DELETE FROM case_record WHERE unit_id IN"
+                + " (SELECT id FROM content_unit WHERE book_id = ?)", bookId);
         jdbc.update("DELETE FROM mention WHERE unit_id IN (SELECT id FROM content_unit WHERE book_id = ?)", bookId);
         jdbc.update("DELETE FROM norm_collision WHERE import_task_id IN"
                 + " (SELECT id FROM import_task WHERE book_id = ?)", bookId);

@@ -63,19 +63,25 @@ public class LearningRecordWriter {
     }
 
     private ReviewChange demote(String userId, String objectType, String objectId) {
-        Optional<ReviewRow> existing = findItem(userId, objectType, objectId, true);
-        int index = existing
-                .map(row -> Math.max(row.intervalIndex() - 1, 0))
-                .orElse(0);
-        if (existing.isPresent()) {
-            return apply(existing.get().id(), index);
-        }
-        OffsetDateTime dueAt = OffsetDateTime.now().plusDays(schedule.daysAt(index));
-        jdbc.update("INSERT INTO review_item (id, user_id, object_type, object_id,"
-                        + " interval_index, due_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                UUID.randomUUID().toString(), userId, objectType, objectId, index, dueAt,
-                OffsetDateTime.now());
-        return new ReviewChange(true, index, schedule.daysAt(index), dueAt);
+        // 首次答错并发提交时，两条事务都会走到“无行”分支；用 upsert 让第二条约到唯一键上，
+        // 而不是抛 500。已有条目同样在冲突分支回退一档。
+        OffsetDateTime now = OffsetDateTime.now();
+        Integer index = jdbc.queryForObject(
+                "INSERT INTO review_item (id, user_id, object_type, object_id,"
+                        + " interval_index, due_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)"
+                        + " ON CONFLICT (user_id, object_type, object_id) DO UPDATE"
+                        + " SET interval_index = GREATEST(review_item.interval_index - 1, 0),"
+                        + " updated_at = now()"
+                        + " RETURNING interval_index",
+                Integer.class,
+                UUID.randomUUID().toString(), userId, objectType, objectId,
+                now.plusDays(schedule.daysAt(0)), now);
+        int actualIndex = index == null ? 0 : index;
+        OffsetDateTime dueAt = OffsetDateTime.now().plusDays(schedule.daysAt(actualIndex));
+        jdbc.update("UPDATE review_item SET due_at = ?"
+                        + " WHERE user_id = ? AND object_type = ? AND object_id = ?",
+                dueAt, userId, objectType, objectId);
+        return new ReviewChange(true, actualIndex, schedule.daysAt(actualIndex), dueAt);
     }
 
     private ReviewChange apply(String id, int index) {

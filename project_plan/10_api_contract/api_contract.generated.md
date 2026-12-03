@@ -348,13 +348,31 @@
 <!-- HAND:BEGIN GET /api/admin/import-tasks/{id}/report -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无参数。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `taskId` | string | 任务号 |
+| `bookId` | string | 书目标识 |
+| `status` | string | `排队／解析中／切分中／标注中／质检中／已完成／失败` |
+| `stage` | string\|null | 失败时保留最后环节 |
+| `errorKind` | string\|null | 失败定位：`质检缺项／业务校验／系统错误` |
+| `totalUnits` | int | 解析出的单元总数（含被挂起与未入库） |
+| `dedupCount` | int | 去重数（FR-112） |
+| `fragmentCount` | int | 碎片清洗数（FR-113） |
+| `tableCount` | int | 真表格整表转单元的数量（FR-114、FR-118）；txt 底本恒为 0，伪表格不计 |
+| `naturePrefillRate` | number\|null | 性质预填覆盖率，0～100 |
+| `vocabMatchRate` | number\|null | 词表匹配率，0～100；低于 95 只标记不阻断 |
+| `collisionGroups` | int | 碰撞组数（DR-12） |
+| `collisionPendingCount` | int | 未确认的碰撞组数 |
+| `suspendedUnits` | int | 因碰撞挂起、未入库的单元数（碰撞组数 × 2） |
+| `insertedUnits` | int | 实际入库单元数 |
+| `natureCounts` | object | 各性质取值的单元数，键为性质名 |
+| `unmatchedFormulas` | string[] | 未命中词表的方名 |
+| `structureWarning` | string\|null | 整本只建出「卷首」时的结构告警，不阻断 |
+| `gates` | object | 七项门禁结论：`切分／结构／性质／实体／出处／碰撞／质检` |
 <!-- HAND:END -->
 
 ### `GET /api/admin/import-tasks/{id}/review-items?type=&page=`

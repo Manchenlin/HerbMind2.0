@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.herbmind.auth.AuthPrincipal;
 import com.herbmind.auth.AuthTestSupport;
 import com.herbmind.governance.ConflictWriter;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -25,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -126,6 +130,7 @@ class ImportApiTest {
                         .header("Authorization", "Bearer " + adminToken()))
                 .andExpect(status().isOk()).andReturn();
         JsonNode report = data(reportResult);
+        assertThat(report.path("tableCount").asInt()).isZero();
         assertThat(report.path("totalUnits").asInt()).isEqualTo(20);
         assertThat(report.path("dedupCount").asInt()).isZero();
         assertThat(report.path("fragmentCount").asInt()).isEqualTo(3);
@@ -140,6 +145,21 @@ class ImportApiTest {
         assertThat(report.path("natureCounts").path("未预填").asInt()).isEqualTo(1);
         assertThat(report.path("structureWarning").isNull()).isTrue();
         assertThat(report.path("gates").path("结构").asText()).isEqualTo("通过");
+
+        // 医案落库：案一、案二各一行 case_record，案二提到的麻黄例汤写进 case_formula（FR-308、FR-309）
+        assertThat(count("SELECT count(*) FROM case_record cr JOIN content_unit u ON u.id = cr.unit_id"
+                + " WHERE u.book_id = ?", bookId)).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM case_formula cf JOIN case_record cr ON cr.id = cf.case_id"
+                + " JOIN content_unit u ON u.id = cr.unit_id WHERE u.book_id = ?", bookId))
+                .isGreaterThanOrEqualTo(1);
+
+        String maHuangId = jdbc.queryForObject(
+                "SELECT id FROM formula WHERE book_id = ? AND norm_name = ?", String.class, bookId, "麻黄例汤");
+        JsonNode cases = data(mockMvc.perform(get("/api/app/cases").param("formulaId", maHuangId)
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(cases.path("cases").size()).isEqualTo(1);
+        assertThat(cases.path("cases").get(0).path("displayText").asText()).contains("麻黄例汤");
     }
 
     @Test
@@ -199,6 +219,86 @@ class ImportApiTest {
         MvcResult result = upload(bookId, "book.pdf", "not a book".getBytes(StandardCharsets.UTF_8));
         assertThat(code(result)).isEqualTo(1001);
         assertThat(count("SELECT count(*) FROM import_task WHERE book_id = ?", bookId)).isZero();
+    }
+
+    @Test
+    @DisplayName("DOCX 底本：逐段抽取后与小样结果一致，纯文字底本表格数为 0")
+    void importsDocxBook() throws Exception {
+        String bookId = createBook();
+        MvcResult result = upload(bookId, "mini-book.docx", docxFromText(miniBook()));
+        assertThat(code(result)).isZero();
+        String taskId = data(result).path("taskId").asText();
+
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(18);
+        assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ?", bookId)).isEqualTo(6);
+        assertThat(report(taskId).path("tableCount").asInt()).isZero();
+    }
+
+    @Test
+    @DisplayName("真表格：整表转一个单元、性质归教学论述，并计入报告表格数（FR-114、FR-118）")
+    void importsRealTable() throws Exception {
+        String bookId = createBook();
+        byte[] docx = docx(document -> {
+            document.createParagraph().createRun().setText("第一篇 总论");
+            document.createParagraph().createRun().setText("桂枝例汤 治太阳中风，汗出恶风。条三");
+            XWPFTable table = document.createTable(2, 2);
+            table.getRow(0).getCell(0).setText("方名");
+            table.getRow(0).getCell(1).setText("组成");
+            table.getRow(1).getCell(0).setText("桂枝例汤");
+            table.getRow(1).getCell(1).setText("桂枝 白芍 生姜 大枣 甘草");
+        });
+
+        MvcResult result = upload(bookId, "table.docx", docx);
+        assertThat(code(result)).isZero();
+        String taskId = data(result).path("taskId").asText();
+
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(2);
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?"
+                + " AND display_text = ? AND source_nature = '教学论述'", bookId,
+                "方名 | 组成；桂枝例汤 | 桂枝 白芍 生姜 大枣 甘草")).isEqualTo(1);
+        assertThat(report(taskId).path("tableCount").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("重导保护：已入库的书换一份底本再提交，拒绝并提示新建书目（3005）")
+    void rejectsReimportOfArchivedBook() throws Exception {
+        String bookId = createBook();
+        assertThat(code(upload(bookId, "mini-book.txt", miniBook()))).isZero();
+
+        String changed = new String(miniBook(), StandardCharsets.UTF_8) + "\n附记：换底本重导测试。";
+        MvcResult second = upload(bookId, "mini-book-v2.txt", changed.getBytes(StandardCharsets.UTF_8));
+
+        assertThat(code(second)).isEqualTo(3005);
+        assertThat(second.getResponse().getContentAsString(StandardCharsets.UTF_8)).contains("已入库");
+        assertThat(count("SELECT count(*) FROM import_task WHERE book_id = ?", bookId)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(18);
+    }
+
+    private JsonNode report(String taskId) throws Exception {
+        return data(mockMvc.perform(get("/api/admin/import-tasks/{id}/report", taskId)
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn());
+    }
+
+    private byte[] docxFromText(byte[] text) {
+        return docx(document -> {
+            for (String line : new String(text, StandardCharsets.UTF_8).split("\\R")) {
+                if (!line.isBlank()) {
+                    document.createParagraph().createRun().setText(line);
+                }
+            }
+        });
+    }
+
+    private byte[] docx(Consumer<XWPFDocument> builder) {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            builder.accept(document);
+            document.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private String createBook() {

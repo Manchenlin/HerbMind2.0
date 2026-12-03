@@ -4,6 +4,11 @@ server:
 spring:
   application:
     name: herbmind-backend3
+  servlet:
+    multipart:
+      # 真实底本约 1.24MB；按需求留足余量，避免 Spring 默认 1MB 直接拒绝
+      max-file-size: 50MB
+      max-request-size: 60MB
   datasource:
     url: jdbc:postgresql://localhost:5432/herbmind_dev
     username: postgres

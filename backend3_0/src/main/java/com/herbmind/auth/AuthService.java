@@ -73,6 +73,17 @@ public class AuthService {
             throw new BizException(ErrorCode.UNAUTHORIZED, BAD_CREDENTIALS);
         }
 
+        // 两个入口只服务各自角色：避免公开的 app 登录把管理员账号计入失败次数并锁死，
+        // 也避免管理端登录把学习者账号锁定。角色不符时直接按凭证错误处理，不写失败计数。
+        if (adminLogin && !AuthPrincipal.ROLE_ADMIN.equals(row.role())) {
+            auditLogin(true, row.id(), account, "失败：非管理员账号");
+            throw new BizException(ErrorCode.UNAUTHORIZED, BAD_CREDENTIALS);
+        }
+        if (!adminLogin && AuthPrincipal.ROLE_ADMIN.equals(row.role())) {
+            auditLogin(false, row.id(), account, "失败：管理员账号请走管理端");
+            throw new BizException(ErrorCode.UNAUTHORIZED, "管理员账号请使用管理端登录");
+        }
+
         if (isLocked(row)) {
             auditLogin(adminLogin, row.id(), account, "失败：账号锁定中");
             throw new BizException(ErrorCode.ILLEGAL_STATE,
@@ -91,12 +102,6 @@ public class AuthService {
                 throw new BizException(ErrorCode.ILLEGAL_STATE, "连续登录失败 " + failed + " 次，账号已锁定 "
                         + props.getLockMinutes() + " 分钟，请稍后重试");
             }
-            throw new BizException(ErrorCode.UNAUTHORIZED, BAD_CREDENTIALS);
-        }
-
-        if (adminLogin && !AuthPrincipal.ROLE_ADMIN.equals(row.role())) {
-            repo.recordFailure(row.id(), props.getMaxFailures(), props.getLockMinutes());
-            auditLogin(true, row.id(), account, "失败：非管理员账号");
             throw new BizException(ErrorCode.UNAUTHORIZED, BAD_CREDENTIALS);
         }
 

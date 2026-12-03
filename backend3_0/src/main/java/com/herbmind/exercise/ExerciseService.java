@@ -131,6 +131,9 @@ public class ExerciseService {
 
         ExerciseRepository.QuestionRow question = repo.findQuestion(questionId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "题目不存在"));
+        if (question.invalidatedAt() != null) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "题目已失效，请重新出题");
+        }
         List<Option> options = readOptions(question.options());
         Option selected = options.stream()
                 .filter(option -> option.id().equals(optionId))

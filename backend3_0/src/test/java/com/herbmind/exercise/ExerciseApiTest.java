@@ -366,6 +366,22 @@ class ExerciseApiTest {
     }
 
     @Test
+    @DisplayName("失效题：题目被标记失效后判分返回 3005，不写作答与复习")
+    void invalidatedQuestionRejected() throws Exception {
+        Fixture fixture = choiceFixture("桂枝汤", "麻黄汤", "小柴胡汤");
+        String questionId = createOne("选择题", fixture.bookId());
+        jdbc.update("UPDATE question SET invalidated_at = now() WHERE id = ?", questionId);
+
+        JsonNode rejected = json(post("/api/app/exercises/" + questionId + "/answer",
+                "{\"optionId\":\"" + answerKey(questionId) + "\"}"));
+
+        assertThat(rejected.path("code").asInt()).isEqualTo(3005);
+        assertThat(rejected.path("msg").asText()).contains("失效");
+        assertThat(count("SELECT count(*) FROM attempt WHERE user_id = ?", learner.userId())).isZero();
+        assertThat(count("SELECT count(*) FROM review_item WHERE user_id = ?", learner.userId())).isZero();
+    }
+
+    @Test
     @DisplayName("参数与状态：题型、题量、范围、书目、题目与选项的失败码")
     void rejectsBadInput() throws Exception {
         Fixture fixture = choiceFixture("桂枝汤", "麻黄汤", "小柴胡汤");

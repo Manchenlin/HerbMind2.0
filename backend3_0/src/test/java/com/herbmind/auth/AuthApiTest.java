@@ -186,6 +186,31 @@ class AuthApiTest {
         assertThat(data.path("role").asText()).isEqualTo("学习者");
     }
 
+    @Test
+    @DisplayName("跨端登录隔离：角色不符只按凭证错误处理，不累加失败次数、不锁账号")
+    void loginEntryKeepsRolesApart() throws Exception {
+        AuthTestSupport.Account admin = createAccount(AuthPrincipal.ROLE_ADMIN);
+        AuthTestSupport.Account learner = createAccount(AuthPrincipal.ROLE_LEARNER);
+
+        MvcResult adminOnApp = AuthTestSupport.login(mockMvc, APP_LOGIN, admin.account(), AuthTestSupport.PASSWORD);
+        assertThat(json(adminOnApp).path("code").asInt()).isEqualTo(2001);
+        assertThat(failedCount(admin.userId())).isZero();
+
+        MvcResult learnerOnAdmin = AuthTestSupport.login(mockMvc, ADMIN_LOGIN, learner.account(), AuthTestSupport.PASSWORD);
+        assertThat(json(learnerOnAdmin).path("code").asInt()).isEqualTo(2001);
+        assertThat(failedCount(learner.userId())).isZero();
+
+        // 公开的 app 入口反复尝试管理员账号，也不能把管理员锁死
+        for (int i = 0; i < 6; i++) {
+            AuthTestSupport.login(mockMvc, APP_LOGIN, admin.account(), AuthTestSupport.PASSWORD);
+        }
+        assertThat(failedCount(admin.userId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM app_user WHERE id = ?", String.class, admin.userId()))
+                .isEqualTo("正常");
+        assertThat(json(AuthTestSupport.login(mockMvc, ADMIN_LOGIN, admin.account(), AuthTestSupport.PASSWORD))
+                .path("code").asInt()).isZero();
+    }
+
     private AuthTestSupport.Account createAccount(String role) {
         AuthTestSupport.Account account = AuthTestSupport.create(jdbc, encoder, role);
         createdUsers.add(account.userId());

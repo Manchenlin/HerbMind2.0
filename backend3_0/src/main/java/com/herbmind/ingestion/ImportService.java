@@ -9,6 +9,7 @@ import com.herbmind.ingestion.model.FormulaDraft;
 import com.herbmind.ingestion.model.HerbToken;
 import com.herbmind.ingestion.model.ImportDraft;
 import com.herbmind.ingestion.model.UnitDraft;
+import com.herbmind.ingestion.parse.DocxTextExtractor;
 import com.herbmind.ingestion.split.ChapterTreeBuilder;
 import com.herbmind.ingestion.vocab.VocabService;
 import com.herbmind.norm.NormService;
@@ -95,6 +96,11 @@ public class ImportService {
         if (existing.isPresent()) {
             return new ImportResult(existing.get().id(), existing.get().status(), true);
         }
+        // 同一本书只允许一次完整导入；重导必须先走显式清理，避免章节/单元重复。
+        if ("已入库".equals(book.status()) || repo.countUnits(bookId) > 0) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE,
+                    "该书已入库，不能重复导入；如需更换底本请新建书目后再导入");
+        }
         var active = repo.findActiveTask(bookId);
         if (active.isPresent()) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "该书已有导入任务在队列中，请等待其结束");
@@ -143,6 +149,7 @@ public class ImportService {
         report.put("totalUnits", task.totalUnits());
         report.put("dedupCount", task.dedupCount());
         report.put("fragmentCount", task.fragmentCount());
+        report.put("tableCount", task.tableCount());
         report.put("naturePrefillRate", task.naturePrefillRate());
         report.put("vocabMatchRate", task.vocabMatchRate());
         report.put("collisionGroups", repo.countCollisions(taskId));
@@ -201,7 +208,8 @@ public class ImportService {
         String[] stage = {"解析"};
         try {
             tx.executeWithoutResult(status -> {
-                ImportDraft draft = pipeline.run(bookName, new String(bytes, StandardCharsets.UTF_8),
+                DocxTextExtractor.Extracted extracted = extract(bytes);
+                ImportDraft draft = pipeline.run(bookName, extracted.text(),
                         s -> {
                             stage[0] = s.replace("中", "");
                             repo.updateStatus(taskId, s);
@@ -209,7 +217,7 @@ public class ImportService {
                 if (!draft.qcMissing.isEmpty()) {
                     throw new QualityGateFailure(draft.qcMissing);
                 }
-                persist(taskId, bookId, draft);
+                persist(taskId, bookId, draft, extracted.tableCount());
                 Map<String, Object> detail = new LinkedHashMap<>();
                 detail.put("bookId", bookId);
                 detail.put("bookName", bookName);
@@ -229,7 +237,7 @@ public class ImportService {
         }
     }
 
-    private void persist(String taskId, String bookId, ImportDraft draft) {
+    private void persist(String taskId, String bookId, ImportDraft draft, int tableCount) {
         Map<ChapterNode, String> chapterIds = new IdentityHashMap<>();
         for (ChapterNode root : draft.roots) {
             saveChapter(root, null, bookId, chapterIds);
@@ -259,7 +267,8 @@ public class ImportService {
 
         Map<String, List<UnitDraft>> compositions = new LinkedHashMap<>();
         for (UnitDraft unit : draft.insertedUnits()) {
-            if (unit.primaryNorm != null && !unit.herbs.isEmpty()) {
+            // 医案处方不计入方剂组成（D-078），只从典籍原文取组成。
+            if ("典籍原文".equals(unit.nature) && unit.primaryNorm != null && !unit.herbs.isEmpty()) {
                 compositions.computeIfAbsent(unit.primaryNorm, k -> new ArrayList<>()).add(unit);
             }
             for (String formulaNorm : unit.formulaNorms) {
@@ -274,7 +283,8 @@ public class ImportService {
             int seq = 1;
             for (HerbToken token : first.herbs) {
                 String herbId = herbIds.computeIfAbsent(token.norm(), k -> repo.upsertHerb(k, k));
-                repo.insertFormulaHerb(UUID.randomUUID().toString(), formulaId, herbId, seq++);
+                repo.insertFormulaHerb(UUID.randomUUID().toString(), formulaId, herbId,
+                        token.dosageText(), seq++);
             }
             Map<String, String> variants = new LinkedHashMap<>();
             for (UnitDraft unit : entry.getValue()) {
@@ -287,12 +297,27 @@ public class ImportService {
             }
         }
 
+        // 医案落库：每个医案单元一行 case_record，并把单元提及的方写入 case_formula（FR-308、FR-309）。
+        for (UnitDraft unit : draft.insertedUnits()) {
+            if (!"医案".equals(unit.nature)) {
+                continue;
+            }
+            String caseId = UUID.randomUUID().toString();
+            repo.insertCaseRecord(caseId, unitIds.get(unit));
+            for (String formulaNorm : unit.formulaNorms) {
+                String formulaId = formulaIds.get(formulaNorm);
+                if (formulaId != null) {
+                    repo.insertCaseFormula(UUID.randomUUID().toString(), caseId, formulaId);
+                }
+            }
+        }
+
         for (CollisionGroup group : draft.collisions) {
             repo.insertCollision(UUID.randomUUID().toString(), taskId,
                     group.displayA().displayText, group.displayB().displayText);
         }
 
-        repo.finishTask(taskId, draft);
+        repo.finishTask(taskId, draft, tableCount);
         repo.updateBookStatus(bookId, "已入库");
     }
 
@@ -306,16 +331,28 @@ public class ImportService {
     }
 
     private String compositionKey(UnitDraft unit) {
-        return unit.herbs.stream().map(HerbToken::norm).reduce((a, b) -> a + " " + b).orElse("");
+        return unit.herbs.stream()
+                .map(token -> token.norm() + (token.dosageText() == null ? "" : token.dosageText()))
+                .reduce((a, b) -> a + " " + b)
+                .orElse("");
+    }
+
+    private DocxTextExtractor.Extracted extract(byte[] bytes) {
+        if (DocxTextExtractor.looksLikeDocx(bytes)) {
+            try {
+                return DocxTextExtractor.extract(bytes);
+            } catch (RuntimeException e) {
+                throw new BizException(ErrorCode.PARAM_INVALID,
+                        "DOCX 解析失败，请确认文件未加密且为 Word 文档");
+            }
+        }
+        return new DocxTextExtractor.Extracted(new String(bytes, StandardCharsets.UTF_8), 0);
     }
 
     private void checkFormat(String filename) {
         String name = filename == null ? "" : filename.toLowerCase();
-        if (name.endsWith(".txt")) {
+        if (name.endsWith(".txt") || name.endsWith(".docx")) {
             return;
-        }
-        if (name.endsWith(".docx")) {
-            throw new BizException(ErrorCode.ILLEGAL_STATE, "DOCX 解析尚未接入，请先导出为 TXT");
         }
         throw new BizException(ErrorCode.PARAM_INVALID, "只接受 docx 或 txt 格式的底本");
     }
@@ -369,7 +406,8 @@ public class ImportService {
     }
 
     private Path uploadPath(String taskId) {
-        return uploadDir.resolve(taskId + ".txt");
+        // 统一存二进制原文件：txt 与 docx 共用，重试时按内容识别，不依赖扩展名。
+        return uploadDir.resolve(taskId + ".bin");
     }
 
     private static final class QualityGateFailure extends RuntimeException {

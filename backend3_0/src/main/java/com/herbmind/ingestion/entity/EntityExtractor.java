@@ -77,6 +77,10 @@ public class EntityExtractor {
     }
 
     private void extractComposition(UnitDraft unit) {
+        // 只从典籍原文抽组成：医案里的处方是随证加减的个案用药，不计入方剂组成（D-078）。
+        if (!"典籍原文".equals(unit.nature)) {
+            return;
+        }
         for (String line : unit.displayText.split("\\R")) {
             String trimmed = line.strip();
             if (!trimmed.startsWith(COMPOSITION_PREFIX)) {
@@ -91,16 +95,33 @@ public class EntityExtractor {
                 if (token.isBlank()) {
                     continue;
                 }
-                VocabService.Entry herb = vocab.findHerb(token);
-                String herbNorm = herb != null ? herb.normName() : norm.normalize(token);
-                if (herbNorm.isEmpty()) {
+                int digit = firstDigit(token);
+                String herbRaw = (digit >= 0 ? token.substring(0, digit) : token)
+                        .replaceAll("[（(].*?[)）]", "")
+                        .strip();
+                String dosage = digit >= 0 ? token.substring(digit).strip() : null;
+                if (herbRaw.isEmpty()) {
                     continue;
                 }
-                boolean duplicated = unit.herbs.stream().anyMatch(h -> h.norm().equals(herbNorm));
+                VocabService.Entry herb = vocab.findHerb(herbRaw);
+                if (herb == null) {
+                    // 不在词表的药名不建行，避免把“麻黄三两”整体写成药名；交人工校对处理。
+                    continue;
+                }
+                boolean duplicated = unit.herbs.stream().anyMatch(h -> h.norm().equals(herb.normName()));
                 if (!duplicated) {
-                    unit.herbs.add(new HerbToken(token, herbNorm));
+                    unit.herbs.add(new HerbToken(token, herb.normName(), dosage));
                 }
             }
         }
+    }
+
+    private int firstDigit(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isDigit(text.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
     }
 }
