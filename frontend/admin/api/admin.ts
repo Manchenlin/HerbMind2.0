@@ -1,0 +1,395 @@
+/**
+ * 管理端 19 个接口（03_后端接口文档 §3）
+ *
+ * 只封装后端**真实存在**的方法；文档里没有的一律不造。
+ * 字段名与文档逐字对齐（含后端拼写，如 `naturePrefillRate`）。
+ */
+import { http, request, setSession, clearSession, getUser, type AdminUser } from './client'
+
+/* ────────────────────────── 通用 ────────────────────────── */
+
+/** §1.4 分页外壳 */
+export interface Page<T> {
+  list: T[]
+  total: number
+  page: number
+  size: number
+}
+
+/* ────────────────────────── 3.1 鉴权 ────────────────────────── */
+
+export interface LoginResult {
+  token: string
+  tokenType: string
+  /** 带时区的 ISO-8601，如 2026-12-03T14:20:30+08:00 */
+  expiresAt: string
+  user: { userId: string; account: string; role: string }
+}
+
+/** 3.1.1 管理端登录（匿名） */
+export async function login(account: string, password: string): Promise<LoginResult> {
+  const res = await http.post<LoginResult>('/admin/auth/login', {
+    grantType: 'password',
+    account,
+    password
+  })
+  const user: AdminUser = {
+    userId: res.user.userId,
+    account: res.user.account,
+    role: res.user.role,
+    expiresAt: res.expiresAt
+  }
+  setSession(res.token, user)
+  return res
+}
+
+/** 3.1.2 管理端登出：把当前令牌写入吊销表，之后再用即 401 */
+export async function logout(): Promise<void> {
+  try {
+    await http.post<null>('/admin/auth/logout')
+  } finally {
+    clearSession()
+  }
+}
+
+export { getUser, clearSession }
+
+/* ────────────────────────── 3.2 书目审核 ────────────────────────── */
+
+export type ApplicationStatus = '待审' | '通过' | '驳回'
+export type CheckStatus = '待检' | '通过' | '拦截'
+
+/** 2.2.1 申请对象（管理端额外含 applicantId） */
+export interface BookApplication {
+  applicationId: string
+  applicantId?: string
+  title: string
+  author: string
+  dynasty: string | null
+  edition: string
+  catalog: string
+  purpose: string
+  status: ApplicationStatus
+  rejectReason: string | null
+  checkStatus: CheckStatus
+  submittedAt: string
+  reviewedAt: string | null
+}
+
+/** 3.2.1 申请队列：只返回内容检测通过的申请（checkStatus=通过），待检的不可见 */
+export function listApplications(status?: ApplicationStatus | '') {
+  return http.get<BookApplication[]>('/admin/book-applications', { status })
+}
+
+export interface ApproveResult {
+  applicationId: string
+  status: '通过'
+  bookId: string
+  bookStatus: string
+}
+
+/** 3.2.2 通过申请（无请求体；当前版本会被 3005 拦住，见文档 §5.5） */
+export function approveApplication(applicationId: string) {
+  return http.post<ApproveResult>(`/admin/book-applications/${applicationId}/approve`)
+}
+
+export interface RejectResult {
+  applicationId: string
+  status: '驳回'
+  rejectReason: string
+}
+
+/** 3.2.3 驳回申请（reason 必填） */
+export function rejectApplication(applicationId: string, reason: string) {
+  return http.post<RejectResult>(`/admin/book-applications/${applicationId}/reject`, { reason })
+}
+
+export type BookStatus = '待导入' | '已入库' | '已停用'
+
+/** 3.2.4 书目列表 */
+export interface AdminBook {
+  bookId: string
+  applicationId: string | null
+  name: string
+  author: string | null
+  dynasty: string | null
+  edition: string | null
+  status: BookStatus
+  createdAt: string
+}
+
+export function listBooks(status?: BookStatus | '') {
+  return http.get<AdminBook[]>('/admin/books', { status })
+}
+
+/* ────────────────────────── 3.3 导入链 ────────────────────────── */
+
+export type TaskStatus = '排队' | '解析中' | '切分中' | '标注中' | '质检中' | '已完成' | '失败'
+export type ErrorKind = '质检缺项' | '业务校验' | '系统错误'
+
+/** 3.3.2 任务详情 */
+export interface ImportTask {
+  taskId: string
+  bookId: string
+  status: TaskStatus
+  stage: string | null
+  errorKind: ErrorKind | null
+  totalUnits: number
+  dedupCount: number
+  fragmentCount: number
+  naturePrefillRate: number | null
+  vocabMatchRate: number | null
+  collisionPendingCount: number
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+}
+
+export interface CreateTaskResult {
+  taskId: string
+  status: TaskStatus
+  /** true = 同一本书同一份文件重复提交，返回的是原任务 */
+  idempotent: boolean
+}
+
+/**
+ * 3.3.1 上传底本并导入（multipart：bookId + file）
+ *
+ * 同步执行：接口在导入跑完后才返回，真实底本可能数十秒，超时必须 ≥120s。
+ * 表单字段名必须是 bookId 与 file；不要手动设 Content-Type。
+ */
+export function createImportTask(bookId: string, file: File) {
+  const form = new FormData()
+  form.append('bookId', bookId)
+  form.append('file', file)
+  return request<CreateTaskResult>('/admin/import-tasks', {
+    method: 'POST',
+    body: form,
+    timeoutMs: 180_000
+  })
+}
+
+/** 3.3.2 任务详情（不含 tableCount） */
+export function getImportTask(taskId: string) {
+  return http.get<ImportTask>(`/admin/import-tasks/${taskId}`)
+}
+
+/** 3.3.3 重试失败任务（无请求体） */
+export function retryImportTask(taskId: string) {
+  return http.post<{ taskId: string; status: TaskStatus }>(
+    `/admin/import-tasks/${taskId}/retry`,
+    undefined,
+    180_000
+  )
+}
+
+/** 3.3.4 导入报告（含 tableCount 与七项门禁） */
+export interface ImportReport extends ImportTask {
+  tableCount: number
+  collisionGroups: number
+  suspendedUnits: number
+  insertedUnits: number
+  natureCounts: Record<string, number>
+  unmatchedFormulas: string[]
+  structureWarning: string | null
+  /** 七项门禁：切分／结构／性质／实体／出处／碰撞／质检 → 结论文本（不是布尔） */
+  gates: Record<string, string>
+}
+
+export function getImportReport(taskId: string) {
+  return http.get<ImportReport>(`/admin/import-tasks/${taskId}/report`)
+}
+
+/** 3.3.5 待校对项 */
+export type ReviewType = 'nature' | 'entity' | 'collision'
+
+export interface ReviewItem {
+  type: ReviewType
+  /** 中文标签 */
+  label: string
+  /** 定位串（章名#序号／方名／碰撞两值） */
+  ref: string
+  /** 摘要，≤60 字 */
+  excerpt: string
+  /** 为什么进队列 */
+  reason: string
+  /** 去修正时要用的对象标识（单元／方剂／碰撞） */
+  targetId: string
+}
+
+export function listReviewItems(
+  taskId: string,
+  opts: { type?: ReviewType | ''; page?: number; size?: number } = {}
+) {
+  return http.get<Page<ReviewItem>>(`/admin/import-tasks/${taskId}/review-items`, {
+    type: opts.type || undefined,
+    page: opts.page ?? 1,
+    size: opts.size ?? 20
+  })
+}
+
+/** 3.3.6 创建抽样 / 3.3.7 查看抽样 */
+export interface SamplingSample {
+  unitId: string
+  chapterId: string
+  chapterName: string
+  seq: number
+  sourceNature: string
+}
+
+export interface SamplingTask {
+  samplingId: string
+  importTaskId: string
+  ratio: number
+  minCount: number
+  sampleCount: number
+  errorCount: number
+  /** 0～100，两位小数 */
+  errorRate: number
+  status: '进行中' | '已完成'
+  createdAt: string
+  finishedAt: string | null
+  sample: SamplingSample[]
+}
+
+export function createSampling(taskId: string, ratio: number, minCount: number) {
+  return http.post<SamplingTask>(`/admin/import-tasks/${taskId}/sampling`, { ratio, minCount })
+}
+
+export function getSampling(taskId: string) {
+  return http.get<SamplingTask>(`/admin/import-tasks/${taskId}/sampling`)
+}
+
+/* ────────────────────────── 3.4 单元修正 ────────────────────────── */
+
+export type SourceNature = '典籍原文' | '注释' | '教学论述' | '医案' | '其他（非正文）'
+
+export const SOURCE_NATURES: SourceNature[] = ['典籍原文', '注释', '教学论述', '医案', '其他（非正文）']
+
+export interface UnitPatch {
+  sourceNature?: SourceNature
+  chapterId?: string
+  seq?: number
+}
+
+export interface UnitPatchResult {
+  unitId: string
+  chapterId: string
+  seq: number
+  sourceNature: string
+  criteriaComplete: boolean
+  /** 实际变化的字段名数组；空数组表示无变化、不写留痕 */
+  changed: string[]
+}
+
+/** 3.4.1 修正单元（三项至少给一项；只改正文以外的属性） */
+export function patchUnit(unitId: string, patch: UnitPatch) {
+  return http.patch<UnitPatchResult>(`/admin/units/${unitId}`, patch)
+}
+
+/* ────────────────────────── 3.5 治理 ────────────────────────── */
+
+export type GapStatus = '待处理' | '已补' | '不可补'
+
+export interface Gap {
+  gapId: string
+  questionText: string
+  bookId: string | null
+  bookTitle: string | null
+  checkStatus: string
+  status: GapStatus
+  queuedAt: string
+  handler: string | null
+  handledAt: string | null
+  handleResult: string | null
+  overdue: boolean
+}
+
+/** 3.5.1 缺口列表 */
+export function listGaps(opts: { status?: GapStatus | ''; overdue?: boolean | '' } = {}) {
+  return http.get<Gap[]>('/admin/gaps', {
+    status: opts.status ?? undefined,
+    overdue: opts.overdue === '' || opts.overdue === undefined ? undefined : String(opts.overdue)
+  })
+}
+
+/** 3.5.3 处理缺口（status 只能 已补／不可补；result 必填） */
+export function handleGap(gapId: string, status: '已补' | '不可补', result: string) {
+  return http.patch<Gap>(`/admin/gaps/${gapId}`, { status, result })
+}
+
+export type ConflictStatus = '已检出' | '已确认差异' | '已修正' | '已驳回'
+
+export interface Conflict {
+  conflictId: string
+  entityType: string
+  entityId: string
+  entityName: string
+  field: string
+  /** 与 sources 一一对应且等长；后端不提供"胜出值" */
+  values: string[]
+  sources: string[]
+  status: ConflictStatus
+  createdAt: string
+  handler: string | null
+  handledAt: string | null
+  handleResult: string | null
+  overdue: boolean
+}
+
+/** 3.5.2 冲突列表 */
+export function listConflicts(opts: { status?: ConflictStatus | ''; overdue?: boolean | '' } = {}) {
+  return http.get<Conflict[]>('/admin/conflicts', {
+    status: opts.status ?? undefined,
+    overdue: opts.overdue === '' || opts.overdue === undefined ? undefined : String(opts.overdue)
+  })
+}
+
+/** 3.5.4 处理冲突（status 只能 已确认差异／已修正／已驳回；result 必填） */
+export function handleConflict(
+  conflictId: string,
+  status: '已确认差异' | '已修正' | '已驳回',
+  result: string
+) {
+  return http.patch<Conflict>(`/admin/conflicts/${conflictId}`, { status, result })
+}
+
+/* ────────────────────────── 3.6 审计日志 ────────────────────────── */
+
+export interface AuditLog {
+  logId: string
+  actorId: string | null
+  actorAccount: string | null
+  action: string
+  targetType: string | null
+  targetId: string | null
+  resultSummary: string
+  detail: Record<string, unknown> | null
+  createdAt: string
+}
+
+export interface AuditQuery {
+  actorId?: string
+  action?: string
+  targetType?: string
+  targetId?: string
+  /** 带时区的 ISO-8601，格式错报 1001 */
+  from?: string
+  to?: string
+  page?: number
+  size?: number
+}
+
+/** 3.6.1 审计查询（全部参数可选，多条件同时满足才命中） */
+export function listAuditLogs(query: AuditQuery) {
+  return http.get<Page<AuditLog>>('/admin/audit-logs', {
+    actorId: query.actorId,
+    action: query.action,
+    targetType: query.targetType,
+    targetId: query.targetId,
+    from: query.from,
+    to: query.to,
+    page: query.page ?? 1,
+    size: query.size ?? 20
+  })
+}
