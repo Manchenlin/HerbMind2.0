@@ -16,7 +16,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - ../database/migration:/docker-entrypoint-initdb.d:ro   # V1 新库结构（30 表）；database/pg 为 v2 遗留
+      - ../database/pg:/docker-entrypoint-initdb.d:ro   # 00~04 全套（41 表，含 pgvector / pg_trgm），注意不是 migration 的 30 表版
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d herbmind"]
