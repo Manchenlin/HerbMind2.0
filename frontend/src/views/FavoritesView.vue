@@ -61,7 +61,7 @@ async function load() {
   }
 }
 
-async function remove(id: number) {
+async function remove(id: string) {
   actionError.value = ''
   try {
     data.value = await removeFavorite(id)

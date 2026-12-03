@@ -1,30 +1,28 @@
-import request from './request'
+import { listBooks, getChapters, createExercises, answerExercise, type Question } from './v3'
 
 /**
- * 练习（域2）。
- * 后端：BFF `/api/biz/train/**` → svc-training `/internal/training/**`。
+ * 练习适配层（2026-12-03 切到新后端 backend3_0）
  *
- * 题面接口**不返回方名**（先思后看），答案在提交后的 refText 里揭晓。
+ * 旧后端：/api/biz/train/**（会话制，4 类题：辨方/组成/归章/归书，主观题按规则评分）
+ * 新后端：POST /app/exercises 出题 + POST /app/exercises/{id}/answer 判分
+ *         3 类题：选择题 / 组成匹配 / 类方比较，判分是「选项对错」，没有主观评分与雷达报告。
+ *
+ * 这里把「一次出题」映射成旧视图认识的 PracticeQuestion，判分映射成 AnswerScore。
+ * 盲盒 / 背诵 / 评分报告新后端没有 → 明确报错，不静默失败。
  */
 
-/** 题库里的一道题（一道方剂一道题） */
 export interface BankQuestion {
   id: string
   title: string
-  /** 症象摘要 */
   symptom: string
-  /** 可用题型 code */
   types: string[]
 }
 
 export interface NodeOption {
-  /** book_node.id —— 章节 ref */
   id: string
   title: string
-  /** 该章节的题数 */
   formulaCount: number
   practiced: boolean
-  /** 本章节下的每一道题 */
   questions: BankQuestion[]
 }
 
@@ -38,9 +36,7 @@ export interface RecentItem {
   sessionId: string
   nodeTitle: string
   mode: string
-  /** 已格式化：今天 20:14 / 昨天 / 10-09 */
   time: string
-  /** 该会话得分，未评为 null */
   score: number | null
   durationSeconds: number
   inWrongBook: boolean
@@ -53,9 +49,7 @@ export interface TrainOptions {
 }
 
 export interface ChoiceOption {
-  /** 选项键：A/B/C/D */
   key: string
-  /** 选项文本（方名） */
   text: string
 }
 
@@ -67,23 +61,16 @@ export interface PracticeQuestion {
   nodeTitle: string
   bookTitle: string
   caseId: string
-  /** 症状描述 */
   symptoms: string
-  /** 舌脉 */
   signs: string
-  /** 审题提示（不含答案） */
   hint: string
-  /** 题型：formula=辨方 / herb=组成 / node=归章 / book=归书 */
   questionType?: string
-  /** 题干提问文本 */
   stem?: string
-  /** 题面给定信息（非辨方题用） */
   given?: string
-  /** 选项（已打乱） */
   options?: ChoiceOption[]
 }
 
-/** 四类选择题题型 */
+/** 四类选择题题型（新后端只区分「选择题 / 组成匹配 / 类方比较」，归章与归书退化为选择题） */
 export const QUESTION_TYPES = [
   { code: 'formula', label: '辨方题', desc: '据症象选方剂', icon: '方' },
   { code: 'herb', label: '组成题', desc: '据方名选药味', icon: '药' },
@@ -99,9 +86,7 @@ export interface HerbItem {
 
 export interface SubmitAnswerReq {
   sessionId: string
-  /** 选择题：选中选项的方名文本 */
   choice?: string
-  /** 兼容原主观题 */
   syndrome?: string
   treatment?: string
   prescription?: HerbItem[]
@@ -117,49 +102,130 @@ export interface AnswerScore {
   miss: string[]
   extra: string[]
   refText: string
-  /** rule = 确定性规则评分；agent = 语义评分；choice = 选择题 */
   scoredBy: string
-  /** 选择题：是否答对 */
   correct?: boolean
-  /** 选择题：正确答案方名 */
   correctAnswer?: string
-  /** 选择题：结构化解析 */
   analysis?: string
 }
 
-/** 练习台选项：可练的书 / 单元 / 模式 + 最近练习 */
-export function getTrainOptions() {
-  return request.get<unknown, TrainOptions>('/biz/train/options')
+/* ============================== 内部：题目缓存 ============================== */
+
+/** 出题与判分之间要记住选项 id ↔ 文本，判分只接受 optionId */
+const questionCache = new Map<string, Question>()
+
+/** 旧题型 code → 新后端题型 */
+function toV3Type(code: string): string {
+  if (code === 'herb') return '组成匹配'
+  return '选择题'
 }
 
-/** 开练习会话并取题面。qtype 为题型 code，formulaId 给定时固定出该章节的某一道题 */
-export function startSession(nodeRef: string, qtype: string, formulaId?: string) {
-  return request.post<unknown, PracticeQuestion>('/biz/train/session', null, {
-    params: formulaId ? { nodeRef, mode: qtype, formulaId } : { nodeRef, mode: qtype }
+/* ============================== 接口 ============================== */
+
+/** 练习台选项：可练的书 / 章节 + 可用题型 */
+export async function getTrainOptions(): Promise<TrainOptions> {
+  const books = await listBooks()
+  const out: BookOption[] = []
+  for (const b of books) {
+    const chapters = await getChapters(b.bookId).catch(() => [])
+    // 新后端是两级章节树：有子节点的父节点不直接出题，用叶子节点练
+    const flat: Array<{ id: string; name: string }> = []
+    for (const c of chapters) {
+      if (c.children?.length) {
+        for (const s of c.children) flat.push({ id: s.id, name: s.name })
+      } else {
+        flat.push({ id: c.id, name: c.name })
+      }
+    }
+    out.push({
+      id: b.bookId,
+      title: b.name,
+      nodes: flat.map((c) => ({
+        id: c.id,
+        title: c.name,
+        formulaCount: 0,
+        practiced: false,
+        questions: []
+      }))
+    })
+  }
+  return { books: out, modes: QUESTION_TYPES.map((t) => t.label), recent: [] }
+}
+
+/** 开练习：出一题（size=1）并映射成旧视图认识的题面 */
+export async function startSession(
+  nodeRef: string,
+  qtype: string,
+  formulaId?: string
+): Promise<PracticeQuestion> {
+  const res = await createExercises({
+    type: toV3Type(qtype),
+    chapterId: nodeRef,
+    formulaId,
+    size: 1
   })
+  const q = res.questions?.[0]
+  if (!q) throw new Error('所选范围内暂时凑不出题（3002），换个章节试试')
+
+  questionCache.set(q.questionId, q)
+
+  return {
+    sessionId: q.questionId,
+    index: 1,
+    total: res.count ?? 1,
+    nodeId: nodeRef,
+    nodeTitle: '',
+    bookTitle: '',
+    caseId: '',
+    symptoms: q.stem,
+    signs: '',
+    hint: '',
+    questionType: qtype,
+    stem: q.stem,
+    options: (q.options ?? []).map((o) => ({ key: o.id, text: o.text }))
+  }
 }
 
-/** 提交作答 → 评分 */
-export function submitAnswer(payload: SubmitAnswerReq) {
-  return request.post<unknown, AnswerScore>('/biz/train/answer', payload)
+/** 提交作答 → 判分（选项文本 → optionId → 后端） */
+export async function submitAnswer(payload: SubmitAnswerReq): Promise<AnswerScore> {
+  const q = questionCache.get(payload.sessionId)
+  if (!q) throw new Error('题目已失效，请重新出题（3005）')
+
+  const opt =
+    q.options.find((o) => o.text === payload.choice) ?? q.options.find((o) => o.id === payload.choice)
+  if (!opt) throw new Error('没找到所选项，请重新选择')
+
+  const r = await answerExercise(q.questionId, opt.id)
+
+  return {
+    answerId: r.questionId,
+    total: r.correct ? 100 : 0,
+    syndromeScore: 0,
+    formulaScore: r.correct ? 100 : 0,
+    treatmentScore: 0,
+    hit: [],
+    miss: [],
+    extra: [],
+    refText: (r.evidence ?? []).map((e) => e.displayText).join('\n'),
+    scoredBy: 'choice',
+    correct: r.correct,
+    correctAnswer: r.correctText,
+    analysis: r.review
+      ? `已加入复习：${r.review.intervalDays} 天后再练（第 ${r.review.intervalIndex + 1} 档）`
+      : '已掌握，本轮不再安排复习'
+  }
 }
 
-/* --------------------------- 案例盲盒（/train/blindbox） --------------------------- */
+/* --------------------------- 案例盲盒（新后端无） --------------------------- */
 
 export interface Blindbox {
   caseId: string
   title: string
-  /** 案例原文（截断） */
   illness: string
-  /** 舌脉 */
   exam: string
-  /** 开会话用的单元 ID */
   nodeId: string
   nodeTitle: string
   bookTitle: string
-  /** 仅用于「我也答一遍」，页面不展示 */
   formulaId: string
-  /** 已练过的盲盒次数 */
   drawnCount: number
   avgScore: number | null
 }
@@ -168,24 +234,19 @@ export interface BlindboxAnswer {
   formulaName: string
   syndromeText: string
   efficacy: string
-  /** 原著处方，形如「麻黄 9g」 */
   prescription: string[]
   refText: string
 }
 
-/** 抽一个盲盒（只读，不建会话） */
-export function drawBlindbox() {
-  return request.post<unknown, Blindbox>('/biz/train/blindbox')
+export function drawBlindbox(): Promise<Blindbox> {
+  return Promise.reject(new Error('新后端未提供案例盲盒接口'))
 }
 
-/** 揭晓原著答案 */
-export function revealBlindbox(caseId: string, formulaId?: string) {
-  return request.get<unknown, BlindboxAnswer>(`/biz/train/blindbox/${caseId}/answer`, {
-    params: formulaId ? { formulaId } : {}
-  })
+export function revealBlindbox(_caseId: string, _formulaId?: string): Promise<BlindboxAnswer> {
+  return Promise.reject(new Error('新后端未提供案例盲盒接口'))
 }
 
-/* --------------------------- 背诵打卡（/train/recite） --------------------------- */
+/* --------------------------- 背诵打卡（新后端无） --------------------------- */
 
 export interface ReciteItem {
   quoteId: string
@@ -193,13 +254,9 @@ export interface ReciteItem {
   classicName: string
   content: string
   plainText: string | null
-  /** 起句提示（前 6 字），条文号缺失时靠它定位 */
   hint: string
-  /** 去标点后的字数 */
   charCount: number
-  /** 今天该复习（到期或从未背过） */
   due: boolean
-  /** 对 / 基本对 / 不对，没背过为 null */
   lastResult: string | null
   reviewLabel: string | null
 }
@@ -217,19 +274,18 @@ export interface ReciteResult {
   standard: string
   nextReviewLabel: string
   mastered: boolean
-  /** rule = 字面比对 */
   scoredBy: string
 }
 
-export function getRecite() {
-  return request.get<unknown, ReciteData>('/biz/train/recite')
+export function getRecite(): Promise<ReciteData> {
+  return Promise.reject(new Error('新后端未提供背诵打卡接口'))
 }
 
-export function submitRecite(payload: { quoteId: string; text: string }) {
-  return request.post<unknown, ReciteResult>('/biz/train/recite', payload)
+export function submitRecite(_payload: { quoteId: string; text: string }): Promise<ReciteResult> {
+  return Promise.reject(new Error('新后端未提供背诵打卡接口'))
 }
 
-/* --------------------------- 评分报告（/train/report/:id） --------------------------- */
+/* --------------------------- 评分报告（新后端无） --------------------------- */
 
 export interface ReportRadar {
   key: string
@@ -258,10 +314,9 @@ export interface Report {
   userTreatment: string
   userPrescription: string[]
   scoredBy: string
-  /** 累计能力画像（不是这一次答题的） */
   radar: ReportRadar[]
 }
 
-export function getReport(answerId: string) {
-  return request.get<unknown, Report>(`/biz/train/report/${answerId}`)
+export function getReport(_answerId: string): Promise<Report> {
+  return Promise.reject(new Error('新后端未提供评分报告接口（判分结果已随作答响应返回）'))
 }
