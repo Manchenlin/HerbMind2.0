@@ -23,14 +23,12 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html{
   scroll-behavior:smooth;
-  /* 明亮蓝背景：比纯白更蓝、但不刺眼，滚动时背景不动 */
-  background-color:#CFE3F8;
-  background-image:
-    radial-gradient(1100px 760px at 8% -6%, rgba(255,255,255,.55), transparent 62%),
-    radial-gradient(900px 680px at 92% 14%, rgba(120,195,255,.38), transparent 60%),
-    radial-gradient(1100px 820px at 72% 106%, rgba(31,100,145,.18), transparent 62%),
-    linear-gradient(150deg,#E4F1FD 0%,#CFE3F8 45%,#B4D4F5 100%);
-  background-attachment:fixed;
+  /* 整站底色：一支纯淡蓝，不做渐变 —— 白卡压上去靠明度差分层
+     色值演变：#E8F2FE（白卡之间几乎看不出蓝）→ #D2E6FB（仍偏白）→ #C3DCF7。
+     现在这个蓝在卡片间隙、页面两侧、页头和页脚都能明确读成"蓝底"，
+     同时明度仍高，白卡压上去不刺眼、正文深色字对比度也够。 */
+  background-color:#C3DCF7;
+  background-image:none;
 }
 body{
   font-family:-apple-system,BlinkMacSystemFont,'Noto Sans SC','Microsoft YaHei',system-ui,sans-serif;
