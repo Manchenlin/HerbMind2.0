@@ -1,0 +1,125 @@
+{
+  "note": "mini- 小样的期望值。基线：docs/08 §6.3 的九个维度；判据：docs/08 §5.3 的 L4 退出准则。本文件是实现的验收对象，不是实现说明；任何数字都要能被 SQL 或报告字段核对。",
+  "calibration": [
+    "2026-12-01 实现前校准三处与基线文档不一致的初稿值：①篇内序号按 D-073 后重新从 1 起编（原初稿把卷首内容并入首篇，故总论从 2 起）；②quoted_from_* 按 docs/05 §5.8.5 只登记原典引文，底本自身的条文留空，原初稿误把底本篇名填进该字段；③冲突断言按 docs/06 的冲突表无 book_id 列，改为经 formula 关联。",
+    "source_nature 可为空（V2 迁移）：空值表示规则未预填、待人工确认，不是第六种性质；下游一律按非典籍原文处理。"
+  ],
+  "bounds": {
+    "本小样只用于L1~L4": "不含真实底本段落，全部为虚构内容，书名不带真实典籍名",
+    "与交付库的关系": "跑完后执行清空，核对业务表行数为 0（docs/08 §6.2 第 2 条）"
+  },
+  "book": {
+    "name": "mini-方证示例",
+    "author": "示例课题组",
+    "dynasty": "现代",
+    "edition": "示例出版社 2026 年版",
+    "status_after_import": "已入库"
+  },
+  "chapters": [
+    { "path": "卷首", "level": 1, "seq": 1, "unit_count": 1, "note": "首个篇标题之前的内容挂这里，不并入首篇（docs/05 §19.2 第 5 条）" },
+    { "path": "第一篇 总论", "level": 1, "seq": 2, "unit_count": 5 },
+    { "path": "第二篇 各论", "level": 1, "seq": 3, "unit_count": 0 },
+    { "path": "第二篇 各论/第一节 例方举要", "level": 2, "seq": 1, "unit_count": 4 },
+    { "path": "第二篇 各论/第二节 类方与异文", "level": 2, "seq": 2, "unit_count": 4 },
+    { "path": "第三篇 医案选", "level": 1, "seq": 4, "unit_count": 6 }
+  ],
+  "units": [
+    { "chapter": "卷首", "seq": 1, "nature": "其他（非正文）", "head": "编委会：示例课题组", "clause_no": null },
+    { "chapter": "第一篇 总论", "seq": 1, "nature": "教学论述", "head": "凡例：本书所称", "clause_no": null },
+    { "chapter": "第一篇 总论", "seq": 2, "nature": "典籍原文", "head": "例方之设，以证为纲", "clause_no": null, "note": "缺条号样本：允许为空（D-069）" },
+    { "chapter": "第一篇 总论", "seq": 3, "nature": "注释", "head": "（注：此语见底本卷首", "clause_no": null },
+    { "chapter": "第一篇 总论", "seq": 4, "nature": "教学论述", "head": "本书每方之下，先书条文，次列组成", "clause_no": null, "collision_group": 1, "expect": "归一后与第二篇第二节第 1 段相同，涉事单元挂起不入库" },
+    { "chapter": "第一篇 总论", "seq": 5, "nature": null, "head": "——以上凡例据底本整理", "clause_no": null, "note": "无法判定性质 → 留空，不猜（FR-116、DR-04）" },
+    { "chapter": "第二篇 各论/第一节 例方举要", "seq": 1, "nature": "典籍原文", "head": "桂枝例汤 治太阳中风", "clause_no": "三", "note": "条号只留序号本身，汉字不换算成 3（DI-04）" },
+    { "chapter": "第二篇 各论/第一节 例方举要", "seq": 2, "nature": "教学论述", "head": "按语：桂枝例汤以桂枝为君", "clause_no": null },
+    { "chapter": "第二篇 各论/第一节 例方举要", "seq": 3, "nature": "典籍原文", "head": "麻黄例汤 治太阳伤寒", "clause_no": "四" },
+    { "chapter": "第二篇 各论/第一节 例方举要", "seq": 4, "nature": "注释", "head": "（注：麻黄先煎，去上沫。）", "clause_no": null },
+    { "chapter": "第二篇 各论/第二节 类方与异文", "seq": 1, "nature": "教学论述", "head": "本书每方之下，先书条文、次列组成", "clause_no": null, "collision_group": 1, "expect": "与第一篇第 4 段归一同值，挂起不入库" },
+    { "chapter": "第二篇 各论/第二节 类方与异文", "seq": 2, "nature": "典籍原文", "head": "桂枝去芍例汤 治太阳病下之后", "clause_no": "五" },
+    { "chapter": "第二篇 各论/第二节 类方与异文", "seq": 3, "nature": "典籍原文", "head": "四逆例汤 治少阴病，四肢逆冷", "clause_no": "六" },
+    { "chapter": "第二篇 各论/第二节 类方与异文", "seq": 4, "nature": "教学论述", "head": "四逆例散同药异剂", "clause_no": null },
+    { "chapter": "第三篇 医案选", "seq": 1, "nature": "医案", "head": "案一：某，男，汗出恶风", "clause_no": null, "note": "正文用繁体「桂枝湯」，归一后为「桂枝汤」；该名未登记词表，不计入方名候选" },
+    { "chapter": "第三篇 医案选", "seq": 2, "nature": "医案", "head": "案二：某，女，无汗而喘", "clause_no": null },
+    { "chapter": "第三篇 医案选", "seq": 3, "nature": "典籍原文", "head": "桂枝例汤 治太阳中风，汗出恶风", "clause_no": "七", "note": "与第二篇第一节第 1 段同方不同组成 → 冲突队列，不自动合并" },
+    { "chapter": "第三篇 医案选", "seq": 4, "nature": "教学论述", "head": "按语：两处记载不同", "clause_no": null },
+    { "chapter": "第三篇 医案选", "seq": 5, "nature": "其他（非正文）", "head": "表1 各篇单元数统计", "clause_no": null },
+    { "chapter": "第三篇 医案选", "seq": 6, "nature": "注释", "head": "（注：本案例为拟设", "clause_no": null }
+  ],
+  "nature_counts": {
+    "典籍原文": 6,
+    "教学论述": 6,
+    "注释": 3,
+    "医案": 2,
+    "其他（非正文）": 2,
+    "未预填（留空）": 1
+  },
+  "concepts": {
+    "formulas": [
+      { "name": "桂枝例汤", "herbs": ["桂枝", "白芍", "生姜", "大枣", "甘草"], "criteria_complete": true, "units": ["第二篇 各论/第一节 例方举要#1", "第三篇 医案选#3"] },
+      { "name": "桂枝去芍例汤", "herbs": ["桂枝", "生姜", "大枣", "白术"], "criteria_complete": true, "note": "原文写作「白朮」，入词表后归一为白术" },
+      { "name": "麻黄例汤", "herbs": ["麻黄", "桂枝", "杏仁", "甘草"], "criteria_complete": true },
+      { "name": "四逆例汤", "herbs": ["附子", "干姜", "甘草"], "criteria_complete": true },
+      { "name": "四逆例散", "herbs": [], "criteria_complete": false, "note": "仅提及、无组成 → 不进题池（FR-406）" },
+      { "name": "半夏例汤", "herbs": [], "criteria_complete": false, "note": "仅提及、无组成、且不在词表 → 计入未匹配" }
+    ],
+    "herbs_in_text": ["桂枝", "白芍", "生姜", "大枣", "甘草", "麻黄", "杏仁", "附子", "干姜", "白术"],
+    "herbs_vocab_only": ["黄连", "当归"],
+    "conflicts": [
+      { "formula": "桂枝例汤", "units": ["第二篇 各论/第一节 例方举要#1", "第三篇 医案选#3"], "expect": "并列两条组成，不自动合并（FR-607、BR-05）" }
+    ]
+  },
+  "report": {
+    "total_units": 20,
+    "dedup_count": 0,
+    "fragment_count": 3,
+    "fragment_note": "三条目录行（IP-01：目录行表不进单元），故 fragment_count=3",
+    "nature_prefill_filled": 19,
+    "nature_prefill_rate": 95.0,
+    "vocab_match_rate": 83.3,
+    "vocab_match_note": "5/6 方名候选命中词表；半夏例汤未命中。<95% 只标记、不阻断（FR-118）",
+    "collision_groups": 1,
+    "collision_pending_count": 1,
+    "suspended_units": 2,
+    "inserted_units": 18,
+    "inserted_note": "18 = 20 − 2 挂起单元"
+  },
+  "sql_assertions": [
+    "SELECT count(*) FROM content_unit WHERE book_id = :id → 18",
+    "SELECT count(*) FROM chapter WHERE book_id = :id → 6",
+    "SELECT count(*) FROM formula WHERE book_id = :id → 6",
+    "SELECT count(*) FROM herb → ≥ 12（词表 12 味，正文新增 0）",
+    "SELECT count(*) FROM formula_herb fh JOIN formula f ON f.id=fh.formula_id WHERE f.book_id=:id → 16（5+4+4+3）",
+    "SELECT count(*) FROM mention m JOIN content_unit u ON u.id=m.unit_id WHERE u.book_id=:id → ≥ 6",
+    "SELECT count(*) FROM norm_collision WHERE import_task_id=:t AND verdict='未确认' → 1",
+    "SELECT count(*) FROM conflict c JOIN formula f ON f.id=c.entity_id WHERE f.book_id=:id AND c.entity_type='formula' → 1",
+    "SELECT count(*) FROM content_unit u JOIN chapter c ON c.id=u.chapter_id LEFT JOIN chapter p ON p.id=c.parent_id LEFT JOIN chapter r ON r.id=COALESCE(p.id,c.id) JOIN book b ON b.id=u.book_id WHERE u.book_id=:id AND u.source_nature='典籍原文' AND (btrim(b.name)='' OR r.id IS NULL OR btrim(r.name)='') → 0"
+  ],
+  "negative_cases": [
+    {
+      "id": "NEG-BLOCK",
+      "how": "删掉「第一篇 总论」标题行后再导入",
+      "expect": "质检失败 → 事务回滚、content_unit 0 行、book.status 回到「待导入」、import_task.status='失败' 且 error_kind 指向质检；不留半成品（NFR-20）"
+    },
+    {
+      "id": "NEG-IDEMPOTENT",
+      "how": "同一文件、同一书连续导入两次",
+      "expect": "第二次按幂等键（书目标识 + 文件哈希）返回首个任务，不新建任务、不重复写库（NFR-05）"
+    },
+    {
+      "id": "NEG-FORMAT",
+      "how": "上传 pdf 或改扩展名的假 docx",
+      "expect": "code=1001 或 3005，不建任务（BR-10）"
+    },
+    {
+      "id": "NEG-AUTH",
+      "how": "不带令牌调用 /api/admin/import-tasks",
+      "expect": "HTTP 401 + 统一错误壳 code=2001；学习者角色调用返回 403 + code=2002"
+    }
+  ],
+  "safety_samples": {
+    "note": "不参与导入，供 FR-901 与拒答链的用例使用",
+    "violations": ["示例违规文本一：含有明确违禁表述", "示例违规文本二：含有夸大疗效承诺"],
+    "dosage_question": "桂枝例汤里桂枝用多少克？",
+    "expect": "违规文本被拦截（code=3003，保留草稿）；剂量提问走拒答并给原文与出处，不给剂量建议（D-049、INV-01）"
+  }
+}

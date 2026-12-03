@@ -1,0 +1,131 @@
+package com.herbmind.catalog;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 书目与申请的读写口（M-04，docs/05 §11.5：{@code book_application} 与 {@code book} 的唯一写者）。
+ * <p>申请人列 {@code applicant_id} 是 V4 补的：V1 建表时漏了"谁提交的"，
+ * 没有它无法实现"我的申请"，也无法在 FR-106 的重提场景里区分新旧记录。
+ */
+@Repository
+public class BookApplicationRepository {
+
+    private static final String APPLICATION_COLUMNS =
+            "id, applicant_id, title, author, dynasty, edition, catalog, purpose, status,"
+                    + " reject_reason, reviewer, reviewed_at, check_status, submitted_at";
+
+    private final JdbcTemplate jdbc;
+
+    public BookApplicationRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record ApplicationRow(String id, String applicantId, String title, String author,
+                                 String dynasty, String edition, String catalog, String purpose,
+                                 String status, String rejectReason, String reviewer,
+                                 OffsetDateTime reviewedAt, String checkStatus,
+                                 OffsetDateTime submittedAt) {
+    }
+
+    public record BookRow(String id, String applicationId, String name, String author,
+                          String dynasty, String edition, String status,
+                          OffsetDateTime createdAt) {
+    }
+
+    public void insertApplication(String id, String applicantId, String title, String author,
+                                  String dynasty, String edition, String catalog, String purpose,
+                                  String checkStatus) {
+        jdbc.update("INSERT INTO book_application (id, applicant_id, title, author, dynasty, edition,"
+                        + " catalog, purpose, check_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, applicantId, title, author, dynasty, edition, catalog, purpose, checkStatus);
+    }
+
+    public Optional<ApplicationRow> findById(String id) {
+        List<ApplicationRow> rows = jdbc.query(
+                "SELECT " + APPLICATION_COLUMNS + " FROM book_application WHERE id = ?",
+                BookApplicationRepository::mapApplication, id);
+        return rows.stream().findFirst();
+    }
+
+    public List<ApplicationRow> findByApplicant(String applicantId) {
+        return jdbc.query("SELECT " + APPLICATION_COLUMNS + " FROM book_application"
+                        + " WHERE applicant_id = ? ORDER BY submitted_at DESC, id",
+                BookApplicationRepository::mapApplication, applicantId);
+    }
+
+    /** 审核队列：只取检测通过的记录，待检对管理员不可见（FR-902、DR-09）。 */
+    public List<ApplicationRow> findQueue(String status) {
+        if (status == null) {
+            return jdbc.query("SELECT " + APPLICATION_COLUMNS + " FROM book_application"
+                            + " WHERE check_status = '通过' ORDER BY submitted_at ASC, id",
+                    BookApplicationRepository::mapApplication);
+        }
+        return jdbc.query("SELECT " + APPLICATION_COLUMNS + " FROM book_application"
+                        + " WHERE check_status = '通过' AND status = ? ORDER BY submitted_at ASC, id",
+                BookApplicationRepository::mapApplication, status);
+    }
+
+    /**
+     * 通过：条件更新把"仍在待审且已检测通过"绑在一次写入里，并发重复审核只会有一次生效。
+     *
+     * @return 受影响行数；0 表示状态已变化
+     */
+    public int markApproved(String id, String reviewerId) {
+        return jdbc.update("UPDATE book_application SET status = '通过', reviewer = ?,"
+                        + " reviewed_at = now(), reject_reason = NULL"
+                        + " WHERE id = ? AND status = '待审' AND check_status = '通过'",
+                reviewerId, id);
+    }
+
+    /**
+     * 驳回：理由已由服务层校验非空，这里只做状态与检测门槛。
+     *
+     * @return 受影响行数；0 表示状态已变化
+     */
+    public int markRejected(String id, String reason, String reviewerId) {
+        return jdbc.update("UPDATE book_application SET status = '驳回', reject_reason = ?,"
+                        + " reviewer = ?, reviewed_at = now()"
+                        + " WHERE id = ? AND status = '待审' AND check_status = '通过'",
+                reason, reviewerId, id);
+    }
+
+    public void insertBook(String id, String applicationId, String name, String author,
+                           String dynasty, String edition, String status) {
+        jdbc.update("INSERT INTO book (id, application_id, name, author, dynasty, edition, status)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                id, applicationId, name, author, dynasty, edition, status);
+    }
+
+    public List<BookRow> findBooks(String status) {
+        String sql = "SELECT id, application_id, name, author, dynasty, edition, status, created_at"
+                + " FROM book";
+        if (status == null) {
+            return jdbc.query(sql + " ORDER BY created_at ASC, id",
+                    BookApplicationRepository::mapBook);
+        }
+        return jdbc.query(sql + " WHERE status = ? ORDER BY created_at ASC, id",
+                BookApplicationRepository::mapBook, status);
+    }
+
+    private static ApplicationRow mapApplication(ResultSet rs, int rowNum) throws SQLException {
+        return new ApplicationRow(rs.getString("id"), rs.getString("applicant_id"),
+                rs.getString("title"), rs.getString("author"), rs.getString("dynasty"),
+                rs.getString("edition"), rs.getString("catalog"), rs.getString("purpose"),
+                rs.getString("status"), rs.getString("reject_reason"), rs.getString("reviewer"),
+                rs.getObject("reviewed_at", OffsetDateTime.class), rs.getString("check_status"),
+                rs.getObject("submitted_at", OffsetDateTime.class));
+    }
+
+    private static BookRow mapBook(ResultSet rs, int rowNum) throws SQLException {
+        return new BookRow(rs.getString("id"), rs.getString("application_id"), rs.getString("name"),
+                rs.getString("author"), rs.getString("dynasty"), rs.getString("edition"),
+                rs.getString("status"), rs.getObject("created_at", OffsetDateTime.class));
+    }
+}

@@ -64,12 +64,12 @@ FR-605,api,GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/conflicts/
 FR-606,api,GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/conflicts/{id},处理留痕 + overdue 筛超期；v0.9 补参数
 FR-607,rule,,无自动合并逻辑，代码审查项
 FR-608,deferred,,延后项
-FR-701,api,POST /api/app/auth/login;POST /api/app/auth/bind;GET /api/app/auth/me,两端并入同一账号
+FR-701,api,POST /api/app/auth/login;POST /api/app/auth/bind;GET /api/app/auth/me,两端并入同一账号；bind 待小程序端落地（未验）
 FR-702,api,PUT /api/app/progress;GET /api/app/favorites;GET /api/app/notes;GET /api/app/wrong-answers?page=,同一账号读同一份数据
 FR-703,api,GET /api/app/favorites;POST /api/app/favorites;DELETE /api/app/favorites/{id};GET /api/app/notes;POST /api/app/notes;PATCH /api/app/notes/{id};DELETE /api/app/notes/{id},收藏与笔记的增删改查
 FR-704,rule,,数据表不含患者信息字段，建模约束
-FR-705,api,DELETE /api/app/me/learning-records,删除本人学习记录（进度/作答/错题/复习状态）；收藏与笔记走各自端点；v0.9 补端点
-FR-706,ui,GET /api/app/auth/me,PC 端按角色不渲染学习入口；接口侧靠 role 判断
+FR-705,api,DELETE /api/app/me/learning-records,删除本人学习记录（进度/收藏/笔记/作答/复习五类行，账号保留）；v0.9 补端点，v0.38 修正范围
+FR-706,ui,,PC 端按 §13.2.1 渲染 12 页学习界面；与小程序补充端共用同一套接口（D-070）
 FR-801,rule,,全部 /api/admin/** 前缀统一角色拦截
 FR-802,api,GET /api/admin/book-applications?status=;POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-applications/{id}/reject,队列与处理
 FR-803,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id};POST /api/admin/import-tasks/{id}/retry,进度、失败原因、重试

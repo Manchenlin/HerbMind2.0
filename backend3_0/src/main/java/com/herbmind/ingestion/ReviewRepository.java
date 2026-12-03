@@ -1,0 +1,217 @@
+package com.herbmind.ingestion;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 校对与抽样的读库口（UC-04）。
+ * <p>与 {@link ImportRepository} 分开：导入仓库管"写进去"，这里管"校对者怎么看、怎么改"。
+ * 待校对项全部现查，不建队列表——`review_item` 是学习者复习计划，不是校对队列（docs/06 §3.4.7）。
+ */
+@Repository
+public class ReviewRepository {
+
+    private final JdbcTemplate jdbc;
+
+    public ReviewRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record TaskScope(String id, String bookId, String status) {
+    }
+
+    public record UnitRow(String id, String bookId, String chapterId, int seq, String nature,
+                          boolean criteriaComplete, String criteriaMissingNote, String displayText) {
+    }
+
+    public record ChapterRow(String id, String bookId, String name, int seq) {
+    }
+
+    public record NatureItem(String unitId, String chapterName, int seq, String displayText) {
+    }
+
+    public record FormulaRow(String id, String name, String normName) {
+    }
+
+    public record CollisionRow(String id, String displayA, String displayB) {
+    }
+
+    public record ChapterUnitCount(String chapterId, String chapterName, int unitCount) {
+    }
+
+    public record SampleUnit(String unitId, String chapterId, String chapterName, int seq, String sourceNature) {
+    }
+
+    public record SamplingRow(String id, String importTaskId, int ratio, int minCount, int sampleCount,
+                              String sampleJson, String status, OffsetDateTime createdAt, OffsetDateTime finishedAt) {
+    }
+
+    public Optional<TaskScope> findTask(String taskId) {
+        List<TaskScope> rows = jdbc.query(
+                "SELECT id, book_id, status FROM import_task WHERE id = ?",
+                (rs, i) -> new TaskScope(rs.getString("id"), rs.getString("book_id"), rs.getString("status")),
+                taskId);
+        return rows.stream().findFirst();
+    }
+
+    public Optional<UnitRow> findUnit(String unitId) {
+        List<UnitRow> rows = jdbc.query(
+                "SELECT id, book_id, chapter_id, seq, source_nature, criteria_complete,"
+                        + " criteria_missing_note, display_text FROM content_unit WHERE id = ?",
+                (rs, i) -> new UnitRow(
+                        rs.getString("id"),
+                        rs.getString("book_id"),
+                        rs.getString("chapter_id"),
+                        rs.getInt("seq"),
+                        rs.getString("source_nature"),
+                        rs.getBoolean("criteria_complete"),
+                        rs.getString("criteria_missing_note"),
+                        rs.getString("display_text")),
+                unitId);
+        return rows.stream().findFirst();
+    }
+
+    public Optional<ChapterRow> findChapter(String chapterId) {
+        List<ChapterRow> rows = jdbc.query(
+                "SELECT id, book_id, name, seq FROM chapter WHERE id = ?",
+                (rs, i) -> new ChapterRow(rs.getString("id"), rs.getString("book_id"),
+                        rs.getString("name"), rs.getInt("seq")),
+                chapterId);
+        return rows.stream().findFirst();
+    }
+
+    public Optional<String> findUnitIdAtPosition(String bookId, String chapterId, int seq) {
+        List<String> rows = jdbc.queryForList(
+                "SELECT id FROM content_unit WHERE book_id = ? AND chapter_id = ? AND seq = ?",
+                String.class, bookId, chapterId, seq);
+        return rows.stream().findFirst();
+    }
+
+    public void updateUnit(String unitId, String chapterId, int seq, String nature, boolean clearCriteria) {
+        jdbc.update("UPDATE content_unit SET chapter_id = ?, seq = ?, source_nature = ?, updated_at = now(),"
+                        + " criteria_complete = CASE WHEN ? THEN false ELSE criteria_complete END,"
+                        + " criteria_missing_note = CASE WHEN ? THEN NULL ELSE criteria_missing_note END"
+                        + " WHERE id = ?",
+                chapterId, seq, nature, clearCriteria, clearCriteria, unitId);
+    }
+
+    public void insertCorrection(String id, String unitId, String field, String oldValue,
+                                 String newValue, String operatorId) {
+        jdbc.update("INSERT INTO correction (id, unit_id, field, old_value, new_value, operator_id)"
+                        + " VALUES (?, ?, ?, ?, ?, ?)",
+                id, unitId, field, oldValue, newValue, operatorId);
+    }
+
+    public int countNaturePending(String bookId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT count(*) FROM content_unit WHERE book_id = ? AND source_nature IS NULL",
+                Integer.class, bookId);
+        return n == null ? 0 : n;
+    }
+
+    public List<NatureItem> naturePending(String bookId, int limit, int offset) {
+        return jdbc.query(
+                "SELECT u.id, c.name AS chapter_name, u.seq, u.display_text"
+                        + " FROM content_unit u JOIN chapter c ON c.id = u.chapter_id"
+                        + " WHERE u.book_id = ? AND u.source_nature IS NULL"
+                        + " ORDER BY c.seq, c.id, u.seq, u.id LIMIT ? OFFSET ?",
+                (rs, i) -> new NatureItem(rs.getString("id"), rs.getString("chapter_name"),
+                        rs.getInt("seq"), rs.getString("display_text")),
+                bookId, limit, offset);
+    }
+
+    public List<FormulaRow> formulas(String bookId) {
+        return jdbc.query(
+                "SELECT id, name, norm_name FROM formula WHERE book_id = ? ORDER BY name, id",
+                (rs, i) -> new FormulaRow(rs.getString("id"), rs.getString("name"), rs.getString("norm_name")),
+                bookId);
+    }
+
+    /** 未匹配方名给一段原文当上下文；找不到（理论上不会）就由调用方退回方名。 */
+    public Optional<String> firstMentionText(String formulaId) {
+        List<String> rows = jdbc.queryForList(
+                "SELECT u.display_text FROM mention m JOIN content_unit u ON u.id = m.unit_id"
+                        + " WHERE m.formula_id = ? ORDER BY m.is_primary DESC, u.id LIMIT 1",
+                String.class, formulaId);
+        return rows.stream().findFirst();
+    }
+
+    public int countPendingCollisions(String taskId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT count(*) FROM norm_collision WHERE import_task_id = ? AND verdict = '未确认'",
+                Integer.class, taskId);
+        return n == null ? 0 : n;
+    }
+
+    public List<CollisionRow> pendingCollisions(String taskId, int limit, int offset) {
+        return jdbc.query(
+                "SELECT id, display_a, display_b FROM norm_collision"
+                        + " WHERE import_task_id = ? AND verdict = '未确认'"
+                        + " ORDER BY created_at, id LIMIT ? OFFSET ?",
+                (rs, i) -> new CollisionRow(rs.getString("id"), rs.getString("display_a"), rs.getString("display_b")),
+                taskId, limit, offset);
+    }
+
+    public int countUnits(String bookId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM content_unit WHERE book_id = ?",
+                Integer.class, bookId);
+        return n == null ? 0 : n;
+    }
+
+    public List<ChapterUnitCount> chapterUnitCounts(String bookId) {
+        return jdbc.query(
+                "SELECT c.id, c.name, count(u.id) AS n"
+                        + " FROM chapter c JOIN content_unit u ON u.chapter_id = c.id"
+                        + " WHERE c.book_id = ? GROUP BY c.id, c.name, c.seq"
+                        + " ORDER BY c.seq, c.id",
+                (rs, i) -> new ChapterUnitCount(rs.getString("id"), rs.getString("name"), rs.getInt("n")),
+                bookId);
+    }
+
+    /** 章内抽样定序用 md5(id)：同一批数据每次抽到同一组，复核结论可复现，不需要另存随机种子。 */
+    public List<SampleUnit> pickUnits(String chapterId, int limit) {
+        return jdbc.query(
+                "SELECT id, chapter_id, seq, source_nature FROM content_unit"
+                        + " WHERE chapter_id = ? ORDER BY md5(id) LIMIT ?",
+                (rs, i) -> new SampleUnit(rs.getString("id"), rs.getString("chapter_id"),
+                        null, rs.getInt("seq"), rs.getString("source_nature")),
+                chapterId, limit);
+    }
+
+    public void insertSampling(String id, String importTaskId, int ratio, int minCount,
+                               int sampleCount, String sampleJson) {
+        jdbc.update("INSERT INTO sampling_task (id, import_task_id, ratio, min_count, sample_count,"
+                        + " sample, status, finished_at) VALUES (?, ?, ?, ?, ?, ?::jsonb, '已完成', now())",
+                id, importTaskId, ratio, minCount, sampleCount, sampleJson);
+    }
+
+    public Optional<SamplingRow> latestSampling(String importTaskId) {
+        List<SamplingRow> rows = jdbc.query(
+                "SELECT id, import_task_id, ratio, min_count, sample_count, sample, status,"
+                        + " created_at, finished_at FROM sampling_task WHERE import_task_id = ?"
+                        + " ORDER BY created_at DESC, id DESC LIMIT 1",
+                (rs, i) -> new SamplingRow(
+                        rs.getString("id"),
+                        rs.getString("import_task_id"),
+                        rs.getInt("ratio"),
+                        rs.getInt("min_count"),
+                        rs.getInt("sample_count"),
+                        rs.getString("sample"),
+                        rs.getString("status"),
+                        rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("finished_at", OffsetDateTime.class)),
+                importTaskId);
+        return rows.stream().findFirst();
+    }
+
+    public List<String> correctionUnitIdsSince(String bookId, OffsetDateTime since) {
+        return jdbc.queryForList(
+                "SELECT DISTINCT c.unit_id FROM correction c JOIN content_unit u ON u.id = c.unit_id"
+                        + " WHERE u.book_id = ? AND c.created_at >= ?",
+                String.class, bookId, since);
+    }
+}

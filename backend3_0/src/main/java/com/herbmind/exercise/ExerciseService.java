@@ -1,0 +1,761 @@
+package com.herbmind.exercise;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.herbmind.account.LearningRecordWriter;
+import com.herbmind.account.ReviewScheduleProperties;
+import com.herbmind.common.api.BizException;
+import com.herbmind.common.api.ErrorCode;
+import com.herbmind.common.api.PageResult;
+import com.herbmind.content.SourceBlock;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * 练习与复习的编排（M-09，docs/05 §10.3「练习与复习」、§19.1、§19.4）。
+ * <p>三条硬口径：
+ * <ul>
+ *   <li>出题只用结构化数据，候选与干扰按稳定键排序，不用随机数（FR-403、§19.1.4）；</li>
+ *   <li>每题恰一个正解，歧义候选在装配阶段跳过，不降级、不用推断值补（FR-404、BR-09）；</li>
+ *   <li>判分只比较选项 id；依据原文与出处随判分返回（FR-405）。</li>
+ * </ul>
+ * 作答与复习条目由 M-12 的 {@link LearningRecordWriter} 同事务写入，本模块不直写那两张表。
+ */
+@Service
+public class ExerciseService {
+
+    /** 规则版本；规则一改指纹随之改，旧题自然不再命中（§19.1.2）。 */
+    static final String RULE_VERSION = "q-1.0";
+
+    static final String TYPE_CHOICE = "选择题";
+    static final String TYPE_COMPOSITION = "组成匹配";
+    static final String TYPE_COMPARISON = "类方比较";
+
+    static final int DEFAULT_SIZE = 10;
+    static final int MAX_SIZE = 20;
+    static final int DUE_DEFAULT_LIMIT = 20;
+    static final int DUE_MAX_LIMIT = 50;
+    static final int WRONG_PAGE_SIZE = 20;
+    static final int STEM_FRAGMENT_LENGTH = 40;
+
+    private static final String ARCHIVED = "已入库";
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
+    private final ExerciseRepository repo;
+    private final LearningRecordWriter writer;
+    private final ReviewScheduleProperties schedule;
+    private final ObjectMapper json;
+
+    public ExerciseService(ExerciseRepository repo, LearningRecordWriter writer,
+                           ReviewScheduleProperties schedule, ObjectMapper json) {
+        this.repo = repo;
+        this.writer = writer;
+        this.schedule = schedule;
+        this.json = json;
+    }
+
+    /** 出题请求：范围三选一（可不限），题量 1～20。 */
+    public record CreateRequest(String type, String bookId, String chapterId, String formulaId,
+                                Integer size) {
+    }
+
+    public record Option(String id, String text) {
+    }
+
+    private record BuiltOptions(List<Option> options, String correctId) {
+        boolean isEmpty() {
+            return options.isEmpty();
+        }
+    }
+
+    /** 出题：先复用已生成题，不足再按规则装配；一个都装配不出返 3002。 */
+    @Transactional
+    public Map<String, Object> create(String userId, CreateRequest request) {
+        String type = requireType(request);
+        int size = requireSize(request.size());
+        String bookId = blankToNull(request.bookId());
+        String chapterId = blankToNull(request.chapterId());
+        String formulaId = blankToNull(request.formulaId());
+        validateScope(bookId, chapterId, formulaId);
+
+        int candidateLimit = Math.min(size * 5 + 10, 200);
+        List<Map<String, Object>> questions = switch (type) {
+            case TYPE_CHOICE -> createChoice(bookId, chapterId, formulaId, size, candidateLimit);
+            case TYPE_COMPOSITION ->
+                    createComposition(bookId, chapterId, formulaId, size, candidateLimit);
+            case TYPE_COMPARISON ->
+                    createComparison(bookId, chapterId, formulaId, size, candidateLimit);
+            default -> throw new BizException(ErrorCode.PARAM_INVALID, "不支持的题型：" + type);
+        };
+
+        if (questions.isEmpty()) {
+            throw new BizException(ErrorCode.NO_QUALIFIED_RECORD,
+                    "所选范围内没有足够合格的题目，请换一个范围或题型");
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("type", type);
+        data.put("count", questions.size());
+        data.put("questions", questions);
+        return data;
+    }
+
+    /** 判分：正误、正解、依据原文与出处、复习条目变化（FR-405、FR-407、FR-409）。 */
+    @Transactional
+    public Map<String, Object> answer(String userId, String questionId, String optionId) {
+        if (questionId == null || questionId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "缺少题目标识");
+        }
+        if (optionId == null || optionId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请选择一个选项");
+        }
+
+        ExerciseRepository.QuestionRow question = repo.findQuestion(questionId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "题目不存在"));
+        if (question.invalidatedAt() != null) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "题目已失效，请重新出题");
+        }
+        List<Option> options = readOptions(question.options());
+        Option selected = options.stream()
+                .filter(option -> option.id().equals(optionId))
+                .findFirst()
+                .orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "选项不存在"));
+
+        boolean correct = question.answerKey().equals(optionId);
+        List<ExerciseRepository.QuestionUnitRow> units = repo.findQuestionUnits(questionId);
+        if (units.isEmpty()) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "题目缺少依据单元");
+        }
+        ExerciseRepository.QuestionUnitRow firstUnit = units.get(0);
+
+        LearningRecordWriter.ReviewChange review = writer.record(userId, questionId, optionId,
+                correct, "content_unit", firstUnit.unitId());
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("questionId", questionId);
+        data.put("correct", correct);
+        data.put("selectedOptionId", optionId);
+        data.put("correctOptionId", question.answerKey());
+        data.put("correctText", optionText(options, question.answerKey()));
+        data.put("evidence", evidence(units));
+        data.put("review", reviewNode(review, firstUnit.unitId()));
+        return data;
+    }
+
+    /** 今日到期条目：按到期时间升序，返回题目但不带答案（FR-409、FR-410）。 */
+    public Map<String, Object> due(String userId, Integer limit) {
+        int actualLimit = limit == null ? DUE_DEFAULT_LIMIT : limit;
+        if (actualLimit < 1 || actualLimit > DUE_MAX_LIMIT) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "limit 只能在 1～" + DUE_MAX_LIMIT + " 之间");
+        }
+
+        OffsetDateTime now = OffsetDateTime.now();
+        List<ExerciseRepository.ReviewRow> rows = repo.findDueReviews(userId, now, actualLimit);
+        List<Map<String, Object>> list = new ArrayList<>(rows.size());
+        for (ExerciseRepository.ReviewRow row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("reviewItemId", row.id());
+            item.put("objectType", row.objectType());
+            item.put("objectId", row.objectId());
+            item.put("intervalIndex", row.intervalIndex());
+            item.put("intervalDays", schedule.daysAt(row.intervalIndex()));
+            item.put("dueAt", row.dueAt());
+            item.put("source", null);
+            item.put("question", null);
+
+            if ("content_unit".equals(row.objectType())) {
+                repo.findUnit(row.objectId()).ifPresent(unit -> {
+                    item.put("source", SourceBlock.of(unit.bookName(), unit.chapterName(),
+                            unit.clauseNo(), unit.quotedBook(), unit.quotedChapter(),
+                            unit.quotedClause()));
+                    item.put("question", repo.findLatestQuestionForUnit(row.objectId())
+                            .map(this::questionNodeWithoutAnswer)
+                            .orElse(null));
+                });
+            }
+            list.add(item);
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("list", list);
+        data.put("count", list.size());
+        return data;
+    }
+
+    /** 今日待复习数量与连续学习天数（FR-410）。 */
+    public Map<String, Object> summary(String userId) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("dueCount", repo.countDueReviews(userId, OffsetDateTime.now()));
+        data.put("streakDays", streakDays(repo.findLearningDays(userId, 400)));
+        return data;
+    }
+
+    /** 错题簿：按题目去重、取最近一次答错，分页返回并带对应原文（FR-408、FR-412）。 */
+    public PageResult<Map<String, Object>> wrongAnswers(String userId, Integer page) {
+        int pageNo = page == null ? 1 : page;
+        if (pageNo < 1) {
+            throw new BizException(ErrorCode.PAGE_OUT_OF_RANGE, "页码从 1 开始");
+        }
+        long total = repo.countWrongAnswers(userId);
+        long offset = (long) (pageNo - 1) * WRONG_PAGE_SIZE;
+        if (offset >= total) {
+            return PageResult.of(List.of(), total, pageNo, WRONG_PAGE_SIZE);
+        }
+
+        List<ExerciseRepository.WrongRow> rows =
+                repo.findWrongAnswers(userId, WRONG_PAGE_SIZE, offset);
+        List<Map<String, Object>> list = new ArrayList<>(rows.size());
+        for (ExerciseRepository.WrongRow row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("questionId", row.questionId());
+            item.put("type", row.type());
+            item.put("stem", row.stem());
+            item.put("wrongCount", row.wrongCount());
+            item.put("lastWrongAt", row.lastWrongAt());
+            item.put("unitId", row.unitId());
+            item.put("displayText", row.displayText());
+            item.put("source", row.unitId() == null ? null : SourceBlock.of(row.bookName(),
+                    row.chapterName(), row.clauseNo(), row.quotedBook(),
+                    row.quotedChapter(), row.quotedClause()));
+            list.add(item);
+        }
+        return PageResult.of(list, total, pageNo, WRONG_PAGE_SIZE);
+    }
+
+    private List<Map<String, Object>> createChoice(String bookId, String chapterId,
+                                                    String formulaId, int size, int candidateLimit) {
+        List<ExerciseRepository.ChoiceCandidate> candidates =
+                repo.findChoiceCandidates(bookId, chapterId, formulaId, candidateLimit);
+        Map<String, Map<String, List<ExerciseRepository.HerbRow>>> bookCompositions = new HashMap<>();
+        List<Map<String, Object>> result = new ArrayList<>(size);
+
+        for (ExerciseRepository.ChoiceCandidate candidate : candidates) {
+            if (result.size() >= size) {
+                break;
+            }
+            String fingerprint = fingerprint(TYPE_CHOICE, List.of(candidate.unitId()),
+                    candidate.formulaId());
+            Optional<Map<String, Object>> reused = reuse(fingerprint);
+            if (reused.isPresent()) {
+                result.add(reused.get());
+                continue;
+            }
+
+            Map<String, List<ExerciseRepository.HerbRow>> compositions =
+                    bookCompositions.computeIfAbsent(candidate.bookId(), this::compositionsOfBook);
+            Set<String> correctSet = herbIds(compositions.get(candidate.formulaId()));
+            List<String> distractors = new ArrayList<>();
+            repo.findBookFormulas(candidate.bookId(), 200).stream()
+                    .filter(option -> !option.id().equals(candidate.formulaId()))
+                    .filter(option -> !option.name().equals(candidate.formulaName()))
+                    .sorted(Comparator
+                            .comparingInt((ExerciseRepository.FormulaOption option) ->
+                                    symmetricDifference(correctSet,
+                                            herbIds(compositions.get(option.id()))))
+                            .thenComparing(ExerciseRepository.FormulaOption::normName)
+                            .thenComparing(ExerciseRepository.FormulaOption::id))
+                    .forEach(option -> distractors.add(option.name()));
+
+            BuiltOptions built = buildOptions(candidate.formulaName(), distractors, fingerprint);
+            if (built.isEmpty()) {
+                continue;
+            }
+            String stem = "《" + candidate.bookName() + "》·" + candidate.chapterName()
+                    + "：「" + fragment(candidate.displayText()) + "」所载方剂是？";
+            result.add(persist(TYPE_CHOICE, stem, built, fingerprint,
+                    List.of(candidate.unitId())));
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> createComposition(String bookId, String chapterId,
+                                                         String formulaId, int size,
+                                                         int candidateLimit) {
+        List<ExerciseRepository.FormulaCandidate> candidates =
+                repo.findCompositionCandidates(bookId, chapterId, formulaId, candidateLimit);
+        Map<String, Map<String, List<ExerciseRepository.HerbRow>>> bookCompositions = new HashMap<>();
+        List<Map<String, Object>> result = new ArrayList<>(size);
+
+        for (ExerciseRepository.FormulaCandidate candidate : candidates) {
+            if (result.size() >= size) {
+                break;
+            }
+            List<ExerciseRepository.HerbRow> correctHerbs =
+                    repo.findCompositions(List.of(candidate.formulaId()));
+            if (correctHerbs.size() < 2) {
+                continue;
+            }
+            String fingerprint = fingerprint(TYPE_COMPOSITION, List.of(candidate.unitId()),
+                    candidate.formulaId());
+            Optional<Map<String, Object>> reused = reuse(fingerprint);
+            if (reused.isPresent()) {
+                result.add(reused.get());
+                continue;
+            }
+
+            Map<String, List<ExerciseRepository.HerbRow>> compositions =
+                    bookCompositions.computeIfAbsent(candidate.bookId(), this::compositionsOfBook);
+            String correctText = compositionText(correctHerbs);
+            Set<String> correctSet = herbIds(correctHerbs);
+            List<String> distractors = new ArrayList<>();
+            repo.findBookFormulas(candidate.bookId(), 200).stream()
+                    .filter(option -> !option.id().equals(candidate.formulaId()))
+                    .filter(option -> {
+                        List<ExerciseRepository.HerbRow> herbs = compositions.get(option.id());
+                        return herbs != null && herbs.size() >= 2;
+                    })
+                    .filter(option -> !compositionText(compositions.get(option.id()))
+                            .equals(correctText))
+                    .sorted(Comparator
+                            .comparingInt((ExerciseRepository.FormulaOption option) ->
+                                    Math.abs(compositions.get(option.id()).size() - correctHerbs.size()))
+                            .thenComparingInt(option -> symmetricDifference(correctSet,
+                                    herbIds(compositions.get(option.id()))))
+                            .thenComparing(ExerciseRepository.FormulaOption::normName)
+                            .thenComparing(ExerciseRepository.FormulaOption::id))
+                    .forEach(option -> distractors.add(compositionText(compositions.get(option.id()))));
+
+            BuiltOptions built = buildOptions(correctText, distractors, fingerprint);
+            if (built.isEmpty()) {
+                continue;
+            }
+            String stem = "《" + candidate.bookName() + "》·" + candidate.chapterName()
+                    + "所载「" + candidate.name() + "」的组成是？";
+            result.add(persist(TYPE_COMPOSITION, stem, built, fingerprint,
+                    List.of(candidate.unitId())));
+        }
+        return result;
+    }
+
+    private List<Map<String, Object>> createComparison(String bookId, String chapterId,
+                                                        String formulaId, int size,
+                                                        int candidateLimit) {
+        List<ExerciseRepository.PairCandidate> candidates =
+                repo.findComparisonCandidates(bookId, chapterId, formulaId, candidateLimit);
+        Map<String, Map<String, List<ExerciseRepository.HerbRow>>> bookCompositions = new HashMap<>();
+        List<Map<String, Object>> result = new ArrayList<>(size);
+
+        for (ExerciseRepository.PairCandidate candidate : candidates) {
+            if (result.size() >= size) {
+                break;
+            }
+            Map<String, List<ExerciseRepository.HerbRow>> compositions =
+                    bookCompositions.computeIfAbsent(candidate.bookId(), this::compositionsOfBook);
+            List<ExerciseRepository.HerbRow> herbsA = compositions.get(candidate.a().formulaId());
+            List<ExerciseRepository.HerbRow> herbsB = compositions.get(candidate.b().formulaId());
+            if (herbsA == null || herbsB == null || herbsA.isEmpty() || herbsB.isEmpty()) {
+                continue;
+            }
+
+            Set<String> setA = herbIds(herbsA);
+            Set<String> setB = herbIds(herbsB);
+            if (setA.equals(setB)) {
+                continue;
+            }
+
+            String fingerprint = fingerprint(TYPE_COMPARISON,
+                    List.of(candidate.a().unitId(), candidate.b().unitId()),
+                    String.join(",", sorted(List.of(candidate.a().formulaId(),
+                            candidate.b().formulaId()))));
+            Optional<Map<String, Object>> reused = reuse(fingerprint);
+            if (reused.isPresent()) {
+                result.add(reused.get());
+                continue;
+            }
+
+            List<ExerciseRepository.HerbRow> intersection = new ArrayList<>();
+            for (ExerciseRepository.HerbRow herb : herbsA) {
+                if (setB.contains(herb.herbId())) {
+                    intersection.add(herb);
+                }
+            }
+            List<ExerciseRepository.HerbRow> diffA = new ArrayList<>();
+            for (ExerciseRepository.HerbRow herb : herbsA) {
+                if (!setB.contains(herb.herbId())) {
+                    diffA.add(herb);
+                }
+            }
+            List<ExerciseRepository.HerbRow> diffB = new ArrayList<>();
+            for (ExerciseRepository.HerbRow herb : herbsB) {
+                if (!setA.contains(herb.herbId())) {
+                    diffB.add(herb);
+                }
+            }
+
+            boolean shared = !intersection.isEmpty();
+            List<ExerciseRepository.HerbRow> correctHerbs = shared ? intersection : diffA;
+            if (correctHerbs.isEmpty()) {
+                continue;
+            }
+            Set<String> correctSet = herbIds(correctHerbs);
+            String correctText = setNameText(correctHerbs);
+
+            List<String> distractors = new ArrayList<>();
+            if (shared) {
+                if (!diffA.isEmpty()) {
+                    distractors.add(setNameText(diffA));
+                }
+                if (!diffB.isEmpty()) {
+                    distractors.add(setNameText(diffB));
+                }
+            } else if (!diffB.isEmpty()) {
+                distractors.add(setNameText(diffB));
+            }
+            Set<String> bookHerbs = new LinkedHashSet<>();
+            compositions.values().forEach(rows -> rows.forEach(row -> bookHerbs.add(row.herbId())));
+            addVariantDistractor(distractors, correctHerbs, bookHerbs, compositions);
+            if (!shared) {
+                for (List<ExerciseRepository.HerbRow> other : compositions.values()) {
+                    if (!herbIds(other).equals(correctSet)) {
+                        distractors.add(setNameText(other));
+                    }
+                }
+            }
+
+            BuiltOptions built = buildOptions(correctText, distractors, fingerprint);
+            if (built.isEmpty()) {
+                continue;
+            }
+            String stem = shared
+                    ? "「" + candidate.a().name() + "」与「" + candidate.b().name() + "」共用的药味是？"
+                    : "「" + candidate.a().name() + "」比「" + candidate.b().name() + "」多出的药味是？";
+            result.add(persist(TYPE_COMPARISON, stem, built, fingerprint,
+                    List.of(candidate.a().unitId(), candidate.b().unitId())));
+        }
+        return result;
+    }
+
+    /** 错一味变体：用同书另一味药替换正解中的一味（§19.1.1 的干扰来源）。 */
+    private void addVariantDistractor(List<String> distractors,
+                                      List<ExerciseRepository.HerbRow> correctHerbs,
+                                      Set<String> bookHerbs,
+                                      Map<String, List<ExerciseRepository.HerbRow>> compositions) {
+        Set<String> correctIds = herbIds(correctHerbs);
+        Map<String, String> names = new HashMap<>();
+        compositions.values().forEach(rows ->
+                rows.forEach(row -> names.put(row.herbId(), row.name())));
+        String replacementId = bookHerbs.stream()
+                .filter(id -> !correctIds.contains(id))
+                .sorted()
+                .findFirst()
+                .orElse(null);
+        if (replacementId == null) {
+            return;
+        }
+        for (int i = 0; i < correctHerbs.size(); i++) {
+            List<ExerciseRepository.HerbRow> variant = new ArrayList<>(correctHerbs);
+            variant.set(i, new ExerciseRepository.HerbRow("", replacementId,
+                    names.getOrDefault(replacementId, ""), "", null, 0));
+            distractors.add(setNameText(variant));
+        }
+    }
+
+    /** 已生成题复用：有效题直接用；失效题无作答引用时删除后重出，有作答则跳过（§19.1.2）。 */
+    private Optional<Map<String, Object>> reuse(String fingerprint) {
+        Optional<ExerciseRepository.QuestionRow> existing = repo.findQuestionByFingerprint(fingerprint);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        ExerciseRepository.QuestionRow row = existing.get();
+        if (row.invalidatedAt() == null) {
+            return Optional.of(questionNode(row));
+        }
+        if (repo.hasAttempt(row.id())) {
+            return Optional.of(questionNode(row));
+        }
+        repo.deleteQuestion(row.id());
+        return Optional.empty();
+    }
+
+    private Map<String, Object> persist(String type, String stem, BuiltOptions built,
+                                        String fingerprint, List<String> unitIds) {
+        String id = UUID.randomUUID().toString();
+        repo.insertQuestion(id, type, stem, writeJson(built.options()), built.correctId(),
+                fingerprint);
+        for (int i = 0; i < unitIds.size(); i++) {
+            repo.insertQuestionUnit(id, unitIds.get(i), i + 1);
+        }
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("questionId", id);
+        node.put("type", type);
+        node.put("stem", stem);
+        node.put("options", built.options());
+        return node;
+    }
+
+    private Map<String, Object> questionNode(ExerciseRepository.QuestionRow row) {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("questionId", row.id());
+        node.put("type", row.type());
+        node.put("stem", row.stem());
+        node.put("options", readOptions(row.options()));
+        return node;
+    }
+
+    /** 复习列表不出答案：选项照给，但不带 answer_key（§10.3）。 */
+    private Map<String, Object> questionNodeWithoutAnswer(ExerciseRepository.QuestionRow row) {
+        return questionNode(row);
+    }
+
+    private List<Map<String, Object>> evidence(
+            List<ExerciseRepository.QuestionUnitRow> units) {
+        List<Map<String, Object>> list = new ArrayList<>(units.size());
+        for (ExerciseRepository.QuestionUnitRow unit : units) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("unitId", unit.unitId());
+            item.put("displayText", unit.displayText());
+            item.put("source", SourceBlock.of(unit.bookName(), unit.chapterName(),
+                    unit.clauseNo(), unit.quotedBook(), unit.quotedChapter(),
+                    unit.quotedClause()));
+            list.add(item);
+        }
+        return list;
+    }
+
+    private Map<String, Object> reviewNode(LearningRecordWriter.ReviewChange change,
+                                           String unitId) {
+        if (!change.hasItem()) {
+            return null;
+        }
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("objectType", "content_unit");
+        node.put("objectId", unitId);
+        node.put("intervalIndex", change.intervalIndex());
+        node.put("intervalDays", change.intervalDays());
+        node.put("dueAt", change.dueAt());
+        return node;
+    }
+
+    private void validateScope(String bookId, String chapterId, String formulaId) {
+        if (chapterId != null && formulaId != null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "章与方只能选一个范围");
+        }
+        String bookOfScope = bookId;
+        if (chapterId != null) {
+            ExerciseRepository.ChapterRow chapter = repo.findChapter(chapterId)
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "章节不存在"));
+            if (bookId != null && !bookId.equals(chapter.bookId())) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "章节不属于所选书目");
+            }
+            bookOfScope = chapter.bookId();
+        }
+        if (formulaId != null) {
+            ExerciseRepository.FormulaRow formula = repo.findFormula(formulaId)
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "方剂不存在"));
+            requireArchived(formula.status());
+            if (bookId != null && !bookId.equals(formula.bookId())) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "方剂不属于所选书目");
+            }
+            bookOfScope = formula.bookId();
+        }
+        if (bookOfScope != null) {
+            ExerciseRepository.BookRow book = repo.findBook(bookOfScope)
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
+            requireArchived(book.status());
+        }
+    }
+
+    private void requireArchived(String status) {
+        if (!ARCHIVED.equals(status)) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "该书尚未完成入库，内容整理中");
+        }
+    }
+
+    private String requireType(CreateRequest request) {
+        if (request == null || request.type() == null || request.type().isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "请选择题型");
+        }
+        String type = request.type().trim();
+        if (!repo.typeEnabled(type)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "题型不存在或已停用：" + type);
+        }
+        return type;
+    }
+
+    private int requireSize(Integer size) {
+        int actual = size == null ? DEFAULT_SIZE : size;
+        if (actual < 1 || actual > MAX_SIZE) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "题量只能在 1～" + MAX_SIZE + " 之间");
+        }
+        return actual;
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private BuiltOptions buildOptions(String correctText, List<String> distractors,
+                                      String fingerprint) {
+        List<String> texts = new ArrayList<>();
+        texts.add(correctText);
+        for (String distractor : distractors) {
+            if (distractor != null && !distractor.isBlank()
+                    && !texts.contains(distractor)) {
+                texts.add(distractor);
+            }
+            if (texts.size() == 4) {
+                break;
+            }
+        }
+        if (texts.size() < 2) {
+            return new BuiltOptions(List.of(), null);
+        }
+        int correctPos = Integer.parseInt(
+                fingerprint.substring(fingerprint.length() - 1), 16) % texts.size();
+        List<String> rest = new ArrayList<>(texts.subList(1, texts.size()));
+        rest.add(correctPos, correctText);
+
+        List<Option> options = new ArrayList<>(texts.size());
+        for (int i = 0; i < rest.size(); i++) {
+            options.add(new Option(String.valueOf((char) ('A' + i)), rest.get(i)));
+        }
+        return new BuiltOptions(options, String.valueOf((char) ('A' + correctPos)));
+    }
+
+    private String fingerprint(String type, List<String> unitIds, String entity) {
+        String raw = RULE_VERSION + "|" + type + "|" + String.join(",", sorted(unitIds))
+                + "|" + entity;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(raw.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private List<String> sorted(List<String> values) {
+        List<String> copy = new ArrayList<>(values);
+        Collections.sort(copy);
+        return copy;
+    }
+
+    private Map<String, List<ExerciseRepository.HerbRow>> compositionsOfBook(String bookId) {
+        List<ExerciseRepository.FormulaOption> formulas = repo.findBookFormulas(bookId, 200);
+        List<String> ids = formulas.stream().map(ExerciseRepository.FormulaOption::id).toList();
+        Map<String, List<ExerciseRepository.HerbRow>> grouped = new HashMap<>();
+        for (ExerciseRepository.HerbRow row : repo.findCompositions(ids)) {
+            grouped.computeIfAbsent(row.formulaId(), key -> new ArrayList<>()).add(row);
+        }
+        return grouped;
+    }
+
+    private Set<String> herbIds(List<ExerciseRepository.HerbRow> rows) {
+        if (rows == null) {
+            return Set.of();
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        for (ExerciseRepository.HerbRow row : rows) {
+            ids.add(row.herbId());
+        }
+        return ids;
+    }
+
+    private int symmetricDifference(Set<String> left, Set<String> right) {
+        int diff = 0;
+        for (String item : left) {
+            if (!right.contains(item)) {
+                diff++;
+            }
+        }
+        for (String item : right) {
+            if (!left.contains(item)) {
+                diff++;
+            }
+        }
+        return diff;
+    }
+
+    /** 组成选项按 {@code formula_herb.seq} 原序（§19.1.1）。 */
+    private String compositionText(List<ExerciseRepository.HerbRow> rows) {
+        List<String> names = new ArrayList<>(rows.size());
+        for (ExerciseRepository.HerbRow row : rows) {
+            names.add(row.name());
+        }
+        return String.join("、", names);
+    }
+
+    /** 集合结果按药味名排序，保证同一题每次文本一致。 */
+    private String setNameText(List<ExerciseRepository.HerbRow> rows) {
+        List<ExerciseRepository.HerbRow> copy = new ArrayList<>(rows);
+        copy.sort(Comparator.comparing(ExerciseRepository.HerbRow::name)
+                .thenComparing(ExerciseRepository.HerbRow::herbId));
+        List<String> names = new ArrayList<>(copy.size());
+        for (ExerciseRepository.HerbRow row : copy) {
+            names.add(row.name());
+        }
+        return String.join("、", names);
+    }
+
+    private String fragment(String text) {
+        String clean = text.trim();
+        return clean.length() <= STEM_FRAGMENT_LENGTH
+                ? clean
+                : clean.substring(0, STEM_FRAGMENT_LENGTH) + "…";
+    }
+
+    private String optionText(List<Option> options, String id) {
+        return options.stream().filter(option -> option.id().equals(id))
+                .map(Option::text).findFirst().orElse(null);
+    }
+
+    private String writeJson(List<Option> options) {
+        try {
+            return json.writeValueAsString(options);
+        } catch (Exception e) {
+            throw new IllegalStateException("选项序列化失败", e);
+        }
+    }
+
+    private List<Option> readOptions(String optionsJson) {
+        if (optionsJson == null || optionsJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            return json.readValue(optionsJson, new TypeReference<List<Option>>() {
+            });
+        } catch (Exception e) {
+            throw new IllegalStateException("选项解析失败", e);
+        }
+    }
+
+    private int streakDays(List<LocalDate> days) {
+        if (days.isEmpty()) {
+            return 0;
+        }
+        LocalDate expected = LocalDate.now(ZONE);
+        if (!days.get(0).equals(expected) && days.get(0).equals(expected.minusDays(1))) {
+            expected = expected.minusDays(1);
+        }
+        int streak = 0;
+        for (LocalDate day : days) {
+            if (day.equals(expected)) {
+                streak++;
+                expected = expected.minusDays(1);
+            } else if (day.isBefore(expected)) {
+                break;
+            }
+        }
+        return streak;
+    }
+}
