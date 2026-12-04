@@ -80,6 +80,27 @@ public class AccountService {
         return data;
     }
 
+    /**
+     * 读回最后阅读位置（FR-203、FR-702 的"恢复"一半）。
+     * <p>从未阅读过、或所在书已不在"已入库"，一律返回 null，由前端按"暂无续读"处理。
+     */
+    public Map<String, Object> progress(String userId) {
+        AccountRepository.ProgressRow row = repo.findProgress(userId).orElse(null);
+        if (row == null) {
+            return null;
+        }
+        AccountRepository.UnitRow unit = repo.findUnit(row.unitId()).orElse(null);
+        if (unit == null || !ARCHIVED.equals(unit.bookStatus())) {
+            return null;
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("bookId", row.bookId());
+        data.put("chapterId", row.chapterId());
+        data.put("unitId", row.unitId());
+        data.put("updatedAt", row.updatedAt());
+        return data;
+    }
+
     public List<Map<String, Object>> favorites(String userId) {
         List<Map<String, Object>> list = new ArrayList<>();
         for (AccountRepository.FavoriteRow row : repo.findFavorites(userId)) {

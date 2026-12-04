@@ -152,6 +152,28 @@ class AccountApiTest {
     }
 
     @Test
+    @DisplayName("阅读进度读回：未阅读为 null，写入后原样返回，他用户不可见，书下架后为 null")
+    void progressReadBack() throws Exception {
+        assertThat(json(get("/api/app/progress")).path("data").isNull()).isTrue();
+
+        Fixture fixture = fixture("已入库", "测试方书", "桂枝汤主之");
+        put("/api/app/progress", progressBody(fixture.bookId(), fixture.chapterId(),
+                fixture.unitId()));
+
+        JsonNode mine = json(get("/api/app/progress"));
+        assertThat(mine.path("code").asInt()).isZero();
+        assertThat(mine.path("data").path("bookId").asText()).isEqualTo(fixture.bookId());
+        assertThat(mine.path("data").path("chapterId").asText()).isEqualTo(fixture.chapterId());
+        assertThat(mine.path("data").path("unitId").asText()).isEqualTo(fixture.unitId());
+        assertThat(mine.path("data").path("updatedAt").asText()).isNotBlank();
+
+        assertThat(json(get("/api/app/progress", otherToken)).path("data").isNull()).isTrue();
+
+        jdbc.update("UPDATE book SET status = '待导入' WHERE id = ?", fixture.bookId());
+        assertThat(json(get("/api/app/progress")).path("data").isNull()).isTrue();
+    }
+
+    @Test
     @DisplayName("阅读进度：单元与书目章节不一致、目标不存在、书未入库、缺参分别拒绝")
     void progressValidation() throws Exception {
         Fixture fixture = fixture("已入库", "测试方书", "桂枝汤主之");
