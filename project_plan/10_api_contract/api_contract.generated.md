@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 2bb75310760e98a1 -->
+<!-- SOURCE_HASH: 342baad68035327b -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 51 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 52 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -60,6 +60,27 @@
 | `user.role` | string | `学习者`／`管理员` |
 
 失败：凭证错误 HTTP 401 + `code=2001`，账号不存在与口令错误提示相同；锁定 `code=3005`（HTTP 200）。
+<!-- HAND:END -->
+
+### `POST /api/app/auth/register`
+
+学习者账号自注册：账号＋口令，成功即签发令牌（v0.43，D-092）
+
+- **覆盖需求**：`FR-701`
+
+<!-- HAND:BEGIN POST /api/app/auth/register -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `account` | string | 是 | 3～30 个字符，区分大小写；落 `app_user.openid`，全局唯一 |
+| `password` | string | 是 | 6～64 位明文，只存 bcrypt |
+
+#### 响应 `data`
+
+与 `POST /api/app/auth/login` 完全一致：`{token, tokenType, expiresAt, user:{userId, account, role}}`，`role` 固定 `学习者`；注册成功即可直接使用 `token`，无需再登录。
+
+失败：账号或口令长度不合规、账号已存在均返 HTTP 200 + `code=1001`（HTTP 状态与业务码的映射见统一约定）。
 <!-- HAND:END -->
 
 ### `POST /api/app/auth/bind`
