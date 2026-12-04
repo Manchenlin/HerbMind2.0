@@ -237,6 +237,51 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ComingSoonView.vue'),
     meta: { title: p.title, owner: p.owner, proto: p.proto, soon: true }
   })),
+  {
+    path: '/v3/search',
+    component: () => import('@/views/v3/SearchView.vue'),
+    meta: { title: '检索', owner: '域1' }
+  },
+  {
+    path: '/v3/formula/:id',
+    component: () => import('@/views/v3/FormulaView.vue'),
+    meta: { title: '方剂', owner: '域1' }
+  },
+  {
+    path: '/v3/case/:id',
+    component: () => import('@/views/v3/CaseView.vue'),
+    meta: { title: '医案', owner: '域1' }
+  },
+  {
+    path: '/v3/unit/:id',
+    component: () => import('@/views/v3/UnitView.vue'),
+    meta: { title: '原文单元', owner: '域1' }
+  },
+  {
+    path: '/v3/practice',
+    component: () => import('@/views/v3/PracticeView.vue'),
+    meta: { title: '练习', owner: '域1' }
+  },
+  {
+    path: '/v3/review',
+    component: () => import('@/views/v3/ReviewView.vue'),
+    meta: { title: '复习', owner: '域1' }
+  },
+  {
+    path: '/v3/wrong',
+    component: () => import('@/views/v3/WrongView.vue'),
+    meta: { title: '错题本', owner: '域1' }
+  },
+  {
+    path: '/v3/me',
+    component: () => import('@/views/v3/MeView.vue'),
+    meta: { title: '我的', owner: '域1' }
+  },
+  {
+    path: '/v3/ask',
+    component: () => import('@/views/v3/AskView.vue'),
+    meta: { title: '提问', owner: '域1' }
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' }
 ]
 
@@ -244,7 +289,11 @@ const router = createRouter({ history: createWebHistory(), routes })
 
 // 课程演示：首页属于「某一本书」，没选书就直接回书库
 router.beforeEach((to) => {
-  if (to.path === '/home' && !localStorage.getItem('bookId')) return { path: '/' }
+  if (to.path === '/login') return true
+  // 书库与 v3 页面走新后端，需要 v3_token
+  if ((to.path === '/' || to.path === '/home' || to.path.startsWith('/v3')) && !localStorage.getItem('v3_token')) {
+    return { path: '/login' }
+  }
   return true
 })
 

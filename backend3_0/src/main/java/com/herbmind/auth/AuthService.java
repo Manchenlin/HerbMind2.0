@@ -56,6 +56,29 @@ public class AuthService {
     }
 
     /** 管理员登录：口令正确但角色不是管理员，同样按凭证错误处理，不透露角色。 */
+    public record RegisterRequest(String account, String password, String nickname) {
+    }
+
+    /** 学习端自助注册：账号 3～30 位、密码至少 6 位；注册成功直接发 token。 */
+    public LoginResult register(RegisterRequest request) {
+        String account = request == null ? null : trim(request.account());
+        String password = request == null ? null : request.password();
+        if (account == null || account.length() < 3 || account.length() > 30) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "\u8d26\u53f7\u9700 3\uff5e30 \u4e2a\u5b57\u7b26");
+        }
+        if (password == null || password.length() < 6) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "\u5bc6\u7801\u81f3\u5c11 6 \u4f4d");
+        }
+        if (repo.findAccount(account).isPresent()) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "\u8d26\u53f7\u5df2\u5b58\u5728\uff0c\u8bf7\u76f4\u63a5\u767b\u5f55");
+        }
+        String id = java.util.UUID.randomUUID().toString();
+        repo.insertAccount(id, account, AuthPrincipal.ROLE_LEARNER, encoder.encode(password));
+        JwtService.Issued issued = jwt.issue(id, account, AuthPrincipal.ROLE_LEARNER);
+        return new LoginResult(issued.token(), "Bearer", issued.expiresAt(),
+                new UserView(id, account, AuthPrincipal.ROLE_LEARNER));
+    }
+
     public LoginResult loginAdmin(LoginRequest request) {
         return authenticate(request, true);
     }

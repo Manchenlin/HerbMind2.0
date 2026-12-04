@@ -27,6 +27,11 @@ public class AuthController {
         return ApiResponse.ok(service.loginApp(request));
     }
 
+    @PostMapping("/register")
+    public ApiResponse<AuthService.LoginResult> register(@RequestBody AuthService.RegisterRequest request) {
+        return ApiResponse.ok(service.register(request));
+    }
+
     @GetMapping("/me")
     public ApiResponse<AuthService.UserView> me(@AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(service.me(principal));
