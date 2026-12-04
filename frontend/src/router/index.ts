@@ -238,6 +238,18 @@ const routes: RouteRecordRaw[] = [
     meta: { title: p.title, owner: p.owner, proto: p.proto, soon: true }
   })),
   {
+    path: '/v3',
+    name: 'v3-shelf',
+    component: () => import('@/views/v3/ShelfView.vue'),
+    meta: { title: '书库', owner: '域1' }
+  },
+  {
+    path: '/v3/read/:bookId',
+    name: 'v3-read',
+    component: () => import('@/views/v3/ReaderView.vue'),
+    meta: { title: '阅读', owner: '域1' }
+  },
+  {
     path: '/v3/search',
     component: () => import('@/views/v3/SearchView.vue'),
     meta: { title: '检索', owner: '域1' }
