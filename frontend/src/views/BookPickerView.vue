@@ -5,9 +5,7 @@
       <h1>藏书</h1>
       <p class="intro">三部经典，一条脉络。<br />取下一本，从目录读起。</p>
       <div class="counts">
-        <span><b>{{ books.length }}</b> 部</span>
-        <span><b>{{ totalUnits }}</b> 条</span>
-        <span><b>{{ totalFormulas }}</b> 方</span>
+        <span><b>{{ books.length }}</b> 部 · 已入库</span>
       </div>
     </header>
 
@@ -19,9 +17,9 @@
     <section v-else class="row" aria-label="书目">
       <button
         v-for="(b, i) in books"
-        :key="b.id"
+        :key="b.bookId"
         class="book"
-        :class="[`tone-${i % 3}`, { 'is-opening': openingId === b.id }]"
+        :class="[`tone-${i % 3}`, { 'is-opening': openingId === b.bookId }]"
         :style="{ '--i': i }"
         @click="open(b, i)"
       >
@@ -29,7 +27,7 @@
           <span class="cover">
             <span class="cloth"></span>
             <span class="frame">
-              <span class="title">{{ b.title }}</span>
+              <span class="title">{{ b.name }}</span>
               <span class="seal">本</span>
             </span>
             <span class="spine"></span>
@@ -39,23 +37,19 @@
         </span>
 
         <span class="info">
-          <span class="name">{{ b.title }}</span>
+          <span class="name">{{ b.name }}</span>
           <span class="by">{{ metaOf(b) }}</span>
-          <span class="nums">
-            <span>{{ b.unitCount ?? '—' }} 条</span>
-            <span>{{ b.formulaCount ?? '—' }} 方</span>
-            <span>{{ b.caseCount ?? '—' }} 案</span>
-          </span>
+          <span class="nums"><span>{{ b.edition || '已入库' }}</span></span>
         </span>
       </button>
 
-      <RouterLink to="/shelf/import" class="book add" :style="{ '--i': books.length }">
+      <RouterLink to="/v3/search" class="book add" :style="{ '--i': books.length }">
         <span class="cover-wrap">
           <span class="cover">
             <span class="cloth"></span>
             <span class="frame">
-              <span class="plus">＋</span>
-              <span class="title small">导入</span>
+              <span class="plus">⌕</span>
+              <span class="title small">检索</span>
             </span>
             <span class="spine"></span>
             <span class="pages"></span>
@@ -63,9 +57,9 @@
           <span class="shadow"></span>
         </span>
         <span class="info">
-          <span class="name">导入新语料</span>
-          <span class="by">DOCX / TXT / MD / CSV</span>
-          <span class="nums"><span>一本新书，一次导入</span></span>
+          <span class="name">全文检索</span>
+          <span class="by">原文 / 方剂 / 医案</span>
+          <span class="nums"><span>跨书检索</span></span>
         </span>
       </RouterLink>
     </section>
@@ -74,8 +68,8 @@
 
     <footer class="colophon">
       <span>本草心智 · 域1 内容域</span>
-      <RouterLink to="/shelf">书架</RouterLink>
-      <RouterLink to="/research">科研</RouterLink>
+      <RouterLink to="/">书库</RouterLink>
+      <RouterLink to="/v3/search">检索</RouterLink>
       <span class="hint">语料可插拔：新增书籍不需要改页面</span>
     </footer>
 
@@ -89,11 +83,11 @@
                 <span class="inside-kicker">HERBMIND</span>
                 <span class="inside-seal">本</span>
               </div>
-              <div class="inside-title">{{ opening.title }}</div>
+              <div class="inside-title">{{ opening.name }}</div>
               <div class="inside-meta">{{ metaOf(opening) }}</div>
               <div class="inside-lines"></div>
               <div class="inside-foot">
-                <span>{{ opening.unitCount ?? '—' }} 条 · {{ opening.formulaCount ?? '—' }} 方 · {{ opening.caseCount ?? '—' }} 案</span>
+                <span>{{ opening.edition || '已入库' }}</span>
                 <span class="loading">正在打开…</span>
               </div>
             </div>
@@ -104,7 +98,7 @@
             <span class="flip-cover">
               <span class="cloth"></span>
               <span class="frame">
-                <span class="title">{{ opening.title }}</span>
+                <span class="title">{{ opening.name }}</span>
                 <span class="seal">本</span>
               </span>
               <span class="spine"></span>
@@ -119,7 +113,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getBooks, type Book } from '@/api/catalog'
+import { books as listBooks, type Book } from '@/api/v3/app'
 
 const router = useRouter()
 const books = ref<Book[]>([])
@@ -130,19 +124,17 @@ const opening = ref<Book | null>(null)
 const openingId = ref('')
 const openingTone = ref(0)
 
-const totalUnits = computed(() => books.value.reduce((s, b) => s + (b.unitCount ?? 0), 0))
-const totalFormulas = computed(() => books.value.reduce((s, b) => s + (b.formulaCount ?? 0), 0))
 
 function metaOf(b: Book | null) {
   if (!b) return ''
-  return [b.author, b.dynasty].filter(Boolean).join(' · ')
+  return [b.author, b.dynasty, b.edition].filter(Boolean).join(' · ')
 }
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    books.value = (await getBooks()) ?? []
+    books.value = (await listBooks()) ?? []
   } catch (e) {
     error.value = e instanceof Error ? e.message : '书库加载失败'
   } finally {
@@ -151,23 +143,20 @@ async function load() {
 }
 
 function open(b: Book, i: number) {
-  localStorage.setItem('bookId', b.id)
-  localStorage.setItem('bookTitle', b.title)
-
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (reduce) {
-    router.push({ path: '/library', query: { bookId: b.id } })
+    router.push(`/library?bookId=${b.bookId}`)
     return
   }
 
   opening.value = b
-  openingId.value = b.id
+  openingId.value = b.bookId
   openingTone.value = i % 3
   document.body.style.overflow = 'hidden'
 
   window.setTimeout(() => {
     document.body.style.overflow = ''
-    router.push({ path: '/library', query: { bookId: b.id } })
+    router.push(`/library?bookId=${b.bookId}`)
   }, 1750)
 }
 

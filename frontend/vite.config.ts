@@ -17,6 +17,11 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true
+      },
+      '/v3api': {
+        target: 'http://localhost:8092',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/v3api/, '')
       }
     }
   }
