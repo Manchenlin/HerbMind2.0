@@ -3,6 +3,7 @@ package com.herbmind.auth;
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
 import com.herbmind.security.AuditLogWriter;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -10,18 +11,25 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 /**
- * 登录、登出与当前用户（M-01，docs/05 §14.2）。
+ * 登录、注册、登出与当前用户（M-01，docs/05 §14.2）。
  * <p>三条隔离不靠拆表：角色写在令牌里、{@code /api/admin/**} 在接入层先校验角色、
  * 学习者行的 {@code password_hash} 为空使口令校验恒失败。
- * <p>管理员登录成功与失败都写审计（FR-808）；学习者登录不计审计（非管理动作）。
+ * <p>管理员登录成功与失败都写审计（FR-808）；学习者登录与注册不计审计（非管理动作）。
  */
 @Service
 public class AuthService {
 
     /** 账号不存在与口令错误共用同一句，避免枚举账号（docs/05 §18 UI-L01）。 */
     private static final String BAD_CREDENTIALS = "账号或口令不正确";
+
+    /** 学习者自注册的账号与口令长度：与前端注册页提示一致（3～30 个字符、口令至少 6 位，docs/05 §14.2）。 */
+    private static final int ACCOUNT_MIN = 3;
+    private static final int ACCOUNT_MAX = 30;
+    private static final int PASSWORD_MIN = 6;
+    private static final int PASSWORD_MAX = 64;
 
     private final AuthRepository repo;
     private final JwtService jwt;
@@ -41,6 +49,9 @@ public class AuthService {
     public record LoginRequest(String grantType, String account, String password) {
     }
 
+    public record RegisterRequest(String account, String password) {
+    }
+
     public record UserView(String userId, String account, String role) {
     }
 
@@ -56,31 +67,37 @@ public class AuthService {
     }
 
     /** 管理员登录：口令正确但角色不是管理员，同样按凭证错误处理，不透露角色。 */
-    public record RegisterRequest(String account, String password, String nickname) {
+    public LoginResult loginAdmin(LoginRequest request) {
+        return authenticate(request, true);
     }
 
-    /** 学习端自助注册：账号 3～30 位、密码至少 6 位；注册成功直接发 token。 */
+    /**
+     * 学习者自注册（docs/05 §14.2）。
+     * <p>只建 {@code role='学习者'} 的账号，注册成功直接签发令牌，前端不必再登录一次。
+     * <p>账号 3～30 个字符、口令 6～64 位，与已合并的前端注册页提示保持一致。
+     * <p>唯一性以 {@code uq_app_user_openid} 为准：先查后插在并发下仍有窗口，所以直接插入并捕获冲突。
+     */
     public LoginResult register(RegisterRequest request) {
         String account = request == null ? null : trim(request.account());
         String password = request == null ? null : request.password();
-        if (account == null || account.length() < 3 || account.length() > 30) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "\u8d26\u53f7\u9700 3\uff5e30 \u4e2a\u5b57\u7b26");
+        if (account == null || account.length() < ACCOUNT_MIN || account.length() > ACCOUNT_MAX) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "账号需为 " + ACCOUNT_MIN + "～" + ACCOUNT_MAX + " 个字符");
         }
-        if (password == null || password.length() < 6) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "\u5bc6\u7801\u81f3\u5c11 6 \u4f4d");
+        if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "口令长度需为 " + PASSWORD_MIN + "～" + PASSWORD_MAX + " 位");
         }
-        if (repo.findAccount(account).isPresent()) {
-            throw new BizException(ErrorCode.ILLEGAL_STATE, "\u8d26\u53f7\u5df2\u5b58\u5728\uff0c\u8bf7\u76f4\u63a5\u767b\u5f55");
-        }
-        String id = java.util.UUID.randomUUID().toString();
-        repo.insertAccount(id, account, AuthPrincipal.ROLE_LEARNER, encoder.encode(password));
-        JwtService.Issued issued = jwt.issue(id, account, AuthPrincipal.ROLE_LEARNER);
-        return new LoginResult(issued.token(), "Bearer", issued.expiresAt(),
-                new UserView(id, account, AuthPrincipal.ROLE_LEARNER));
-    }
 
-    public LoginResult loginAdmin(LoginRequest request) {
-        return authenticate(request, true);
+        String userId = UUID.randomUUID().toString();
+        try {
+            repo.insertAccount(userId, account, AuthPrincipal.ROLE_LEARNER, encoder.encode(password));
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "该账号已存在，请直接登录");
+        }
+        JwtService.Issued issued = jwt.issue(userId, account, AuthPrincipal.ROLE_LEARNER);
+        return new LoginResult(issued.token(), "Bearer", issued.expiresAt(),
+                new UserView(userId, account, AuthPrincipal.ROLE_LEARNER));
     }
 
     private LoginResult authenticate(LoginRequest request, boolean adminLogin) {

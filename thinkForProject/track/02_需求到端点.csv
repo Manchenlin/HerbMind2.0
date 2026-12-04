@@ -64,7 +64,7 @@ FR-605,api,GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/conflicts/
 FR-606,api,GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/conflicts/{id},处理留痕 + overdue 筛超期；v0.9 补参数
 FR-607,rule,,无自动合并逻辑，代码审查项
 FR-608,deferred,,延后项
-FR-701,api,POST /api/app/auth/login;POST /api/app/auth/bind;GET /api/app/auth/me,两端并入同一账号；bind 待小程序端落地（未验）
+FR-701,api,POST /api/app/auth/register;POST /api/app/auth/login;POST /api/app/auth/bind;GET /api/app/auth/me,账号口令登录与学习者自注册（v0.43）；bind 待小程序端落地（未验）
 FR-702,api,PUT /api/app/progress;GET /api/app/favorites;GET /api/app/notes;GET /api/app/wrong-answers?page=,同一账号读同一份数据
 FR-703,api,GET /api/app/favorites;POST /api/app/favorites;DELETE /api/app/favorites/{id};GET /api/app/notes;POST /api/app/notes;PATCH /api/app/notes/{id};DELETE /api/app/notes/{id},收藏与笔记的增删改查
 FR-704,rule,,数据表不含患者信息字段，建模约束
