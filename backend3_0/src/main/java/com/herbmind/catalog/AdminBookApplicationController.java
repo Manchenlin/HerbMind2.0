@@ -50,4 +50,12 @@ public class AdminBookApplicationController {
     public ApiResponse<List<Map<String, Object>>> books(@RequestParam(required = false) String status) {
         return ApiResponse.ok(service.books(status));
     }
+
+    /** 手工补录待导入书目（接入期端点：审核被检测挡住时的建书入口，见 docs/05 §10.3）。 */
+    @PostMapping("/books")
+    public ApiResponse<Map<String, Object>> createBook(
+            @RequestBody(required = false) BookCatalogService.CreateBookRequest request,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(service.createBook(request, principal));
+    }
 }

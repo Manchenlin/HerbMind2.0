@@ -122,6 +122,11 @@ export function listBooks(status?: BookStatus | '') {
   return http.get<AdminBook[]>('/admin/books', { status })
 }
 
+/** 手工补录待导入书目（接入期端点，见 docs/05 §10.3「书目补充」） */
+export function createBook(body: { name: string; author: string; dynasty?: string; edition: string }) {
+  return http.post<AdminBook>('/admin/books', body)
+}
+
 /* ────────────────────────── 3.3 导入链 ────────────────────────── */
 
 export type TaskStatus = '排队' | '解析中' | '切分中' | '标注中' | '质检中' | '已完成' | '失败'

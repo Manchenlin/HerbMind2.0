@@ -269,6 +269,48 @@ class CatalogApiTest {
         assertThat(json(result).path("code").asInt()).isEqualTo(2002);
     }
 
+    @Test
+    @DisplayName("手工补录书目：管理员建成待导入、缺字段 1001、学习者 403")
+    void adminCreatesBookForImport() throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", "mini-补录-甲");
+        body.put("author", "柯琴");
+        body.put("dynasty", "清");
+        body.put("edition", "影印本");
+
+        JsonNode created = json(post("/api/admin/books", adminToken, JSON.writeValueAsString(body)));
+        assertThat(created.path("code").asInt()).isZero();
+        String bookId = created.path("data").path("bookId").asText();
+        bookIds.add(bookId);
+        assertThat(created.path("data").path("status").asText()).isEqualTo("待导入");
+        assertThat(created.path("data").path("applicationId").isNull()).isTrue();
+        assertThat(created.path("data").path("createdAt").asText()).isNotBlank();
+
+        JsonNode list = json(get("/api/admin/books?status=待导入", adminToken)).path("data");
+        boolean found = false;
+        for (JsonNode node : list) {
+            found = found || bookId.equals(node.path("bookId").asText());
+        }
+        assertThat(found).isTrue();
+        assertThat(count("SELECT count(*) FROM audit_log WHERE action = '书目补录'"
+                + " AND target_id = ?", bookId)).isEqualTo(1);
+
+        Map<String, Object> blank = new LinkedHashMap<>();
+        blank.put("name", "  ");
+        assertThat(json(post("/api/admin/books", adminToken, JSON.writeValueAsString(blank)))
+                .path("code").asInt()).isEqualTo(1001);
+
+        MvcResult forbidden = post("/api/admin/books", learnerToken,
+                JSON.writeValueAsString(body));
+        assertThat(forbidden.getResponse().getStatus()).isEqualTo(403);
+        assertThat(json(forbidden).path("code").asInt()).isEqualTo(2002);
+    }
+
+    private long count(String sql, Object... args) {
+        Long value = jdbc.queryForObject(sql, Long.class, args);
+        return value == null ? 0L : value;
+    }
+
     private JsonNode submitData(String token, String title, String catalog, String edition) throws Exception {
         MvcResult result = post("/api/app/book-applications", token,
                 applicationBody(title, catalog, edition));

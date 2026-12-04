@@ -114,6 +114,13 @@ public class BookApplicationRepository {
                 BookApplicationRepository::mapBook, status);
     }
 
+    /** 单本书目（手工补录后回读，字段与列表同构）。 */
+    public Optional<BookRow> findBook(String id) {
+        return jdbc.query("SELECT id, application_id, name, author, dynasty, edition, status, created_at"
+                        + " FROM book WHERE id = ?",
+                BookApplicationRepository::mapBook, id).stream().findFirst();
+    }
+
     private static ApplicationRow mapApplication(ResultSet rs, int rowNum) throws SQLException {
         return new ApplicationRow(rs.getString("id"), rs.getString("applicant_id"),
                 rs.getString("title"), rs.getString("author"), rs.getString("dynasty"),
