@@ -2,7 +2,7 @@
   <div class="grid" style="grid-template-columns: minmax(0, 1fr) 320px; align-items: start">
     <div style="display: grid; gap: 16px; min-width: 0">
       <!-- 结果 -->
-      <section v-if="result" class="card" style="border-color: #cfe3d8">
+      <section v-if="result" class="card" style="border-color: var(--ok-line)">
         <div class="card-h" style="margin-bottom: 10px">
           <h2>
             <span class="badge ok" style="margin-right: 8px">{{ result.status }}</span>

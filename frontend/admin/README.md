@@ -1,7 +1,13 @@
 # HerbMind 管理端（frontend/admin）
 
 管理员操作台，只对接 `backend3_0` 的 `/api/admin/**` 19 个接口。
-与学习者端（`frontend/src`）完全隔离：独立入口、独立样式、独立 token 键。
+与学习者端（`frontend/src`）物理隔离：独立入口、独立样式文件、独立 token 键。
+
+视觉是 **App Store 语言**：底色 `#E6F0FD` 极浅蓝白，灵魂色 iOS 系统蓝 `#007AFF`，
+品牌渐变 `#1AC8FB → #007AFF`（App Store 图标蓝）只用于 logo 与登录页左栏；
+面板为淡蓝毛玻璃（非纯白）+ 淡蓝描边，整屏淡蓝底 `#E4EEFC→#D8E6F9`。与学习者端的 `#C3DCF7 / #1F6491` 属同一蓝色家族，
+但更亮一档——若后续要两端完全一致，改 `src/styles/theme.css` 的 `--primary` 与
+`html` 底色即可，管理端变量结构已对齐。
 
 ## 怎么跑
 
@@ -122,8 +128,12 @@ admin/
 │   ├── Pager.vue       分页（{list,total,page,size}）
 │   └── StateBlock.vue  载入 / 错误（带 traceId）/ 空态
 ├── views/              10 个视图，与上表一一对应
-└── styles/admin.css    独立样式（不引 paper.css / theme.css）
+└── styles/admin.css    独立样式：App Store 蓝体系（#007AFF），变量名与 theme.css 对应，不 import
 ```
+
+样式约定：`admin.css` 里的 CSS 变量名（`--ink` `--panel` `--line` `--brand` 等）
+沿用旧版，视图内的内联 `style="color: var(--err)"` 才不会失效；
+新增变量请追加，不要重命名已有变量。
 
 技术选型：Vue 3 + `<script setup>` + 原生 fetch，不引第三方 UI 库与状态库；
 路由用一个 30 行的 hash 解析，避免和学习者端的 vue-router 配置互相干扰。

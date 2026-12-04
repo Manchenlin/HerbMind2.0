@@ -1,28 +1,55 @@
 <template>
-  <div class="grid c4" style="margin-bottom: 16px">
-    <div class="stat">
+  <div class="grid c4" style="margin-bottom: 18px">
+    <div class="stat tone-review">
+      <span class="ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 3.5h6a1 1 0 0 1 1 1v1.5H8V4.5a1 1 0 0 1 1-1Z" />
+          <path d="M8 6H6.2A1.7 1.7 0 0 0 4.5 7.7v11.6A1.7 1.7 0 0 0 6.2 21h11.6a1.7 1.7 0 0 0 1.7-1.7V7.7A1.7 1.7 0 0 0 17.8 6H16" />
+          <path d="m9 13.2 2 2 4-4.2" />
+        </svg>
+      </span>
       <div class="k">待审申请</div>
       <div class="v">{{ counts.pending }}<small>条</small></div>
       <div class="f">仅统计内容检测通过的申请</div>
     </div>
-    <div class="stat">
+    <div class="stat tone-import">
+      <span class="ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 15.5V4" />
+          <path d="m8 8 4-4 4 4" />
+          <path d="M4 15v3.3A1.7 1.7 0 0 0 5.7 20h12.6a1.7 1.7 0 0 0 1.7-1.7V15" />
+        </svg>
+      </span>
       <div class="k">待导入书目</div>
       <div class="v">{{ counts.toImport }}<small>本</small></div>
       <div class="f">审核通过后进入此状态</div>
     </div>
-    <div class="stat">
+    <div class="stat tone-live">
+      <span class="ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5.6A1.6 1.6 0 0 1 5.6 4H10v16H5.6A1.6 1.6 0 0 1 4 18.4V5.6Z" />
+          <path d="M10 4h8.4A1.6 1.6 0 0 1 20 5.6v12.8a1.6 1.6 0 0 1-1.6 1.6H10" />
+          <path d="M13.2 9h3.4" />
+        </svg>
+      </span>
       <div class="k">已入库书目</div>
       <div class="v">{{ counts.imported }}<small>本</small></div>
       <div class="f">学习者端可读到的书</div>
     </div>
-    <div class="stat">
+    <div class="stat tone-audit">
+      <span class="ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="8.6" />
+          <path d="M12 7.4V12l3.2 1.9" />
+        </svg>
+      </span>
       <div class="k">审计日志</div>
       <div class="v">{{ counts.audit }}<small>条</small></div>
       <div class="f">含导入、修正、治理动作</div>
     </div>
   </div>
 
-  <div class="grid c2" style="align-items: start">
+  <div class="grid c2">
     <!-- 待审申请 -->
     <section class="card">
       <div class="card-h">
