@@ -3,6 +3,7 @@ package com.herbmind.auth;
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
 import com.herbmind.security.AuditLogWriter;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -10,18 +11,25 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * 登录、登出与当前用户（M-01，docs/05 §14.2）。
+ * 登录、注册、登出与当前用户（M-01，docs/05 §14.2）。
  * <p>三条隔离不靠拆表：角色写在令牌里、{@code /api/admin/**} 在接入层先校验角色、
  * 学习者行的 {@code password_hash} 为空使口令校验恒失败。
- * <p>管理员登录成功与失败都写审计（FR-808）；学习者登录不计审计（非管理动作）。
+ * <p>管理员登录成功与失败都写审计（FR-808）；学习者登录与注册不计审计（非管理动作）。
  */
 @Service
 public class AuthService {
 
     /** 账号不存在与口令错误共用同一句，避免枚举账号（docs/05 §18 UI-L01）。 */
     private static final String BAD_CREDENTIALS = "账号或口令不正确";
+
+    /** 学习者自注册的账号形态：4～32 位字母、数字或下划线（docs/05 §14.2）。 */
+    private static final Pattern ACCOUNT_PATTERN = Pattern.compile("^[A-Za-z0-9_]{4,32}$");
+    private static final int PASSWORD_MIN = 8;
+    private static final int PASSWORD_MAX = 64;
 
     private final AuthRepository repo;
     private final JwtService jwt;
@@ -41,6 +49,9 @@ public class AuthService {
     public record LoginRequest(String grantType, String account, String password) {
     }
 
+    public record RegisterRequest(String account, String password) {
+    }
+
     public record UserView(String userId, String account, String role) {
     }
 
@@ -58,6 +69,33 @@ public class AuthService {
     /** 管理员登录：口令正确但角色不是管理员，同样按凭证错误处理，不透露角色。 */
     public LoginResult loginAdmin(LoginRequest request) {
         return authenticate(request, true);
+    }
+
+    /**
+     * 学习者自注册（docs/05 §14.2）。
+     * <p>只建 {@code role='学习者'} 的账号，注册成功直接签发令牌，前端不必再登录一次。
+     * <p>唯一性以 {@code uq_app_user_openid} 为准：先查后插在并发下仍有窗口，所以直接插入并捕获冲突。
+     */
+    public LoginResult register(RegisterRequest request) {
+        String account = request == null ? null : trim(request.account());
+        String password = request == null ? null : request.password();
+        if (account == null || !ACCOUNT_PATTERN.matcher(account).matches()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "账号需为 4～32 位字母、数字或下划线");
+        }
+        if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "口令长度需为 " + PASSWORD_MIN + "～" + PASSWORD_MAX + " 位");
+        }
+
+        String userId = UUID.randomUUID().toString();
+        try {
+            repo.insertAccount(userId, account, AuthPrincipal.ROLE_LEARNER, encoder.encode(password));
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "该账号已被占用，请换一个");
+        }
+        JwtService.Issued issued = jwt.issue(userId, account, AuthPrincipal.ROLE_LEARNER);
+        return new LoginResult(issued.token(), "Bearer", issued.expiresAt(),
+                new UserView(userId, account, AuthPrincipal.ROLE_LEARNER));
     }
 
     private LoginResult authenticate(LoginRequest request, boolean adminLogin) {

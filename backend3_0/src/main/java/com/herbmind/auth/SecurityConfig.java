@@ -29,7 +29,8 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, "/api/app/auth/login", "/api/admin/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/app/auth/register",
+                                "/api/app/auth/login", "/api/admin/auth/login").permitAll()
                         .requestMatchers("/doc.html", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**", "/favicon.ico").permitAll()
                         .requestMatchers("/actuator/health").permitAll()

@@ -37,6 +37,7 @@ class AuthApiTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ADMIN_LOGIN = "/api/admin/auth/login";
     private static final String APP_LOGIN = "/api/app/auth/login";
+    private static final String REGISTER = "/api/app/auth/register";
     private static final String ADMIN_PROBE = "/api/admin/import-tasks/" + UUID.randomUUID() + "/report";
 
     @Autowired
@@ -209,6 +210,73 @@ class AuthApiTest {
                 .isEqualTo("正常");
         assertThat(json(AuthTestSupport.login(mockMvc, ADMIN_LOGIN, admin.account(), AuthTestSupport.PASSWORD))
                 .path("code").asInt()).isZero();
+    }
+
+    @Test
+    @DisplayName("学习者注册：匿名可调、角色固定学习者、口令只存 bcrypt，注册后令牌立即可用")
+    void registerCreatesLearnerAccount() throws Exception {
+        String account = "reg_" + UUID.randomUUID().toString().substring(0, 8);
+        MvcResult registered = register(account, "Passw0rd!");
+        assertThat(registered.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json(registered).path("code").asInt()).isZero();
+
+        JsonNode data = json(registered).path("data");
+        String userId = data.path("user").path("userId").asText();
+        createdUsers.add(userId);
+        assertThat(data.path("user").path("account").asText()).isEqualTo(account);
+        assertThat(data.path("user").path("role").asText()).isEqualTo("学习者");
+        assertThat(data.path("token").asText()).isNotBlank();
+
+        String hash = jdbc.queryForObject("SELECT password_hash FROM app_user WHERE id = ?",
+                String.class, userId);
+        assertThat(hash).isNotEqualTo("Passw0rd!").startsWith("$2");
+
+        MvcResult me = mockMvc.perform(get("/api/app/auth/me")
+                        .header("Authorization", "Bearer " + data.path("token").asText()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(json(me).path("data").path("role").asText()).isEqualTo("学习者");
+
+        assertThat(json(AuthTestSupport.login(mockMvc, APP_LOGIN, account, "Passw0rd!"))
+                .path("code").asInt()).isZero();
+    }
+
+    @Test
+    @DisplayName("注册校验：账号重复（含管理员账号）、账号格式不合规、口令过短都返 1001 且不建号")
+    void registerRejectsDuplicateAndInvalidInput() throws Exception {
+        // 管理员账号也必须是注册规则内的形态，才能确认拒绝原因是"被占用"而不是格式
+        String adminAccount = "adm_" + UUID.randomUUID().toString().substring(0, 8);
+        String adminId = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO app_user (id, openid, role, status, password_hash)"
+                        + " VALUES (?, ?, '管理员', '正常', ?)",
+                adminId, adminAccount, encoder.encode("Admin-Pass-2026"));
+        createdUsers.add(adminId);
+
+        assertThat(json(register(adminAccount, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
+        assertThat(jdbc.queryForObject("SELECT role FROM app_user WHERE id = ?", String.class, adminId))
+                .isEqualTo("管理员");
+
+        String account = "reg_" + UUID.randomUUID().toString().substring(0, 8);
+        MvcResult first = register(account, "Passw0rd!");
+        assertThat(json(first).path("code").asInt()).isZero();
+        createdUsers.add(json(first).path("data").path("user").path("userId").asText());
+        assertThat(json(register(account, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
+
+        String badAccount = "ab";
+        assertThat(json(register(badAccount, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
+        String badChars = "bad-" + UUID.randomUUID().toString().substring(0, 6);
+        assertThat(json(register(badChars, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
+        String badPasswordAccount = "reg_" + UUID.randomUUID().toString().substring(0, 8);
+        assertThat(json(register(badPasswordAccount, "1234567")).path("code").asInt()).isEqualTo(1001);
+
+        assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", badAccount)).isZero();
+        assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", badChars)).isZero();
+        assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", badPasswordAccount)).isZero();
+    }
+
+    private MvcResult register(String account, String password) throws Exception {
+        String body = JSON.writeValueAsString(Map.of("account", account, "password", password));
+        return mockMvc.perform(post(REGISTER).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn();
     }
 
     private AuthTestSupport.Account createAccount(String role) {
