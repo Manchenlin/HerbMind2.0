@@ -65,7 +65,7 @@
                   >
                     去导入
                   </button>
-                  <button class="btn sm" type="button" @click="copyId(b.bookId)">复制 ID</button>
+                  <button class="btn sm ghost" type="button" @click="copyId(b.bookId)">复制 ID</button>
                 </div>
               </td>
             </tr>

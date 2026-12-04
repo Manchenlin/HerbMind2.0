@@ -22,9 +22,12 @@
   --glass-strong: rgba(238, 247, 255, 0.92);
   --glass-line: rgba(255, 255, 255, 0.62);
   --glass-blur: saturate(180%) blur(22px);
-  --glass-shadow: 0 8px 30px rgba(10, 60, 120, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  /* 双层阴影：1px 贴地定轮廓 + 大扩散定高度 + 顶部内高光，比单层大阴影更有实体感 */
+  --glass-shadow: 0 1px 2px rgba(10, 60, 120, 0.055),
+    0 10px 28px -8px rgba(10, 60, 120, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
   /* 亮底上白卡靠淡描边分区，比阴影有效（App Store 的分隔线思路） */
-  --card-line: rgba(0, 122, 255, 0.13);
+  --card-line: rgba(0, 122, 255, 0.16);
 
   /* ── 文本 ── */
   --text: #0b2545;
@@ -68,8 +71,8 @@
   --side-ink: #4a6076;
   --side-line: rgba(0, 122, 255, 0.12);
 
-  --r: 14px;
-  --r-sm: 9px;
+  --r: 16px;
+  --r-sm: 10px;
   --shadow: 0 2px 10px rgba(10, 60, 120, 0.08);
   --shadow-lg: 0 20px 50px rgba(10, 60, 120, 0.2);
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
@@ -164,7 +167,7 @@ h4 {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 244px minmax(0, 1fr);
   min-height: 100vh;
 }
 
@@ -221,19 +224,19 @@ h4 {
 
 .side-nav {
   flex: 1;
-  padding: 12px 10px;
+  padding: 14px 11px;
 }
 
 .nav-group + .nav-group {
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .nav-group > .gh {
-  padding: 4px 10px 7px;
-  font-size: 10.5px;
+  padding: 3px 10px 8px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 1.6px;
-  color: #9aadc0;
+  letter-spacing: 1.9px;
+  color: #93a9bf;
 }
 
 .nav-item {
@@ -268,10 +271,21 @@ h4 {
 
 .nav-item .ic {
   width: 18px;
+  height: 18px;
   flex: none;
-  text-align: center;
-  font-size: 13px;
-  opacity: 0.92;
+  display: grid;
+  place-items: center;
+  opacity: 0.9;
+}
+
+.nav-item .ic svg {
+  width: 16.5px;
+  height: 16.5px;
+  display: block;
+}
+
+.nav-item.on .ic {
+  opacity: 1;
 }
 
 .nav-item .tag {
@@ -354,28 +368,29 @@ h4 {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 14px 28px;
+  padding: 13px 32px;
   background: rgba(240, 248, 255, 0.72);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid rgba(0, 122, 255, 0.1);
-  box-shadow: 0 6px 24px rgba(10, 60, 120, 0.06);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.6), 0 6px 20px -8px rgba(10, 60, 120, 0.14);
 }
 
 .topbar h1 {
   margin: 0;
   font-family: var(--serif);
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 800;
-  letter-spacing: 1.4px;
+  letter-spacing: 1.2px;
   color: var(--primary-deep);
 }
 
 .topbar .crumb {
   font-family: var(--mono);
-  font-size: 11.5px;
-  letter-spacing: -0.2px;
+  font-size: 11px;
+  letter-spacing: -0.1px;
   color: var(--text-3);
+  opacity: 0.72;
 }
 
 .topbar .spacer {
@@ -384,14 +399,14 @@ h4 {
 
 .content {
   width: 100%;
-  max-width: 1440px;
-  padding: 22px 28px 64px;
+  max-width: 1360px;
+  padding: 24px 32px 72px;
 }
 
 /* ───────────────── 卡片 ───────────────── */
 
 .card {
-  padding: 18px;
+  padding: 20px;
   border-radius: var(--r);
   background: var(--glass);
   border: 1px solid var(--card-line);
@@ -401,7 +416,7 @@ h4 {
 }
 
 .card + .card {
-  margin-top: 16px;
+  margin-top: 18px;
 }
 
 /* grid 内的卡片是并排的，不能继承 .card + .card 的上边距，否则顶边错开 */
@@ -413,21 +428,41 @@ h4 {
 .card-h {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
 .card-h h2 {
+  position: relative;
   margin: 0;
-  font-size: 15px;
+  padding-left: 11px;
+  font-size: 14.5px;
   font-weight: 700;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.15px;
+  line-height: 1.4;
   color: var(--primary-deep);
 }
 
+/* 标题前的品牌竖条：给每张卡一个统一的视觉锚点，也把标题从说明文字里拔出来 */
+.card-h h2::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 13px;
+  transform: translateY(-50%);
+  border-radius: 0 2px 2px 0;
+  background: var(--brand-grad-btn);
+}
+
+/* 接口路径属于开发信息，压到背景里，不参与阅读 */
 .card-h .sub {
-  font-size: 12.5px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: -0.1px;
   color: var(--text-3);
+  opacity: 0.62;
 }
 
 .card-h .spacer {
@@ -436,11 +471,22 @@ h4 {
 
 .grid {
   display: grid;
-  gap: 14px;
+  gap: 16px;
 }
 
 .grid.c2 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* 并排卡等高：卡片转纵向 flex，空态吃掉剩余高度并自居中，
+   否则右侧内容短一截，两卡底边差几像素，看着像没对齐 */
+.grid.c2 > .card {
+  display: flex;
+  flex-direction: column;
+}
+
+.grid.c2 > .card > .state {
+  flex: 1;
 }
 
 .grid.c3 {
@@ -552,54 +598,135 @@ h4 {
 
 /* ───────────────── 统计块 ───────────────── */
 
+/* 四张卡各带一个语义色：顶部色条 + 右上角图标槽都由 --tone-* 驱动。
+   数字仍统一用深墨色，颜色只做"分类标记"，不抢读数。 */
 .stat {
+  --tone: var(--primary);
+  --tone-ink: var(--primary-deep);
+  --tone-soft: rgba(0, 122, 255, 0.12);
+  --tone-line: rgba(0, 122, 255, 0.2);
+
   position: relative;
-  padding: 15px 17px;
+  padding: 18px 20px 16px;
   border-radius: var(--r);
   background: var(--glass);
   border: 1px solid var(--card-line);
   box-shadow: var(--glass-shadow);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+  overflow: hidden;
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease),
+    border-color 0.18s var(--ease);
+}
+
+.stat::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--tone) 0%, var(--tone) 42%, var(--tone-line) 100%);
+  opacity: 0.9;
 }
 
 .stat:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 16px 40px rgba(10, 60, 120, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  transform: translateY(-3px);
+  border-color: var(--tone-line);
+  box-shadow: 0 2px 4px rgba(10, 60, 120, 0.06),
+    0 18px 38px -10px rgba(10, 60, 120, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.stat:hover::before {
+  opacity: 1;
+}
+
+.stat .ico {
+  position: absolute;
+  top: 17px;
+  right: 18px;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  color: var(--tone-ink);
+  background: var(--tone-soft);
+  border: 1px solid var(--tone-line);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.stat .ico svg {
+  width: 19px;
+  height: 19px;
+  display: block;
 }
 
 .stat .k {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding-right: 48px;
   font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.3px;
   color: var(--text-2);
 }
 
 .stat .v {
-  margin-top: 5px;
+  margin-top: 6px;
   font-family: var(--serif);
-  font-size: 27px;
+  font-size: 33px;
   font-weight: 800;
-  line-height: 1.22;
-  letter-spacing: -0.3px;
-  color: var(--primary-deep);
+  line-height: 1.1;
+  letter-spacing: -0.8px;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
 .stat .v small {
-  margin-left: 4px;
+  margin-left: 5px;
   font-family: var(--sans);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--text-3);
 }
 
 .stat .f {
-  margin-top: 2px;
-  font-size: 12px;
+  margin-top: 8px;
+  padding-right: 44px;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text-3);
+}
+
+/* 语义色档位 */
+.stat.tone-review {
+  --tone: #ef9a1f;
+  --tone-ink: #a56a05;
+  --tone-soft: rgba(255, 159, 10, 0.14);
+  --tone-line: rgba(255, 159, 10, 0.32);
+}
+
+.stat.tone-import {
+  --tone: #17a2c2;
+  --tone-ink: #0d7389;
+  --tone-soft: rgba(23, 162, 194, 0.13);
+  --tone-line: rgba(23, 162, 194, 0.3);
+}
+
+.stat.tone-live {
+  --tone: #2cb56a;
+  --tone-ink: #177a46;
+  --tone-soft: rgba(52, 199, 89, 0.14);
+  --tone-line: rgba(52, 199, 89, 0.3);
+}
+
+.stat.tone-audit {
+  --tone: #7a5cf0;
+  --tone-ink: #5334c4;
+  --tone-soft: rgba(122, 92, 240, 0.13);
+  --tone-line: rgba(122, 92, 240, 0.3);
 }
 
 /* ───────────────── 按钮 ───────────────── */
@@ -637,8 +764,31 @@ h4 {
 }
 
 .btn:disabled {
-  opacity: 0.55;
   cursor: not-allowed;
+  color: var(--text-3);
+  background: rgba(233, 241, 251, 0.7);
+  border-color: rgba(0, 122, 255, 0.1);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* 禁用的主操作仍保留一点蓝，让人看出"这里本该有个按钮"，但不形成色块噪音 */
+.btn.primary:disabled {
+  color: rgba(0, 82, 170, 0.5);
+  background: rgba(0, 122, 255, 0.11);
+  border-color: rgba(0, 122, 255, 0.16);
+  box-shadow: none;
+}
+
+.btn:focus-visible,
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible,
+.nav-item:focus-visible,
+.tabs button:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.42);
+  outline-offset: 2px;
 }
 
 .btn.primary {
@@ -784,6 +934,7 @@ h4 {
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 10px;
+  margin-bottom: 14px;
 }
 
 .filters .field {
@@ -796,7 +947,8 @@ h4 {
   overflow-x: auto;
   border: 1px solid var(--card-line);
   border-radius: var(--r-sm);
-  background: rgba(226, 239, 254, 0.66);
+  /* 卡内再垫一层近白"数据纸"，与淡蓝卡片形成两级明度，表格区一眼可辨 */
+  background: rgba(252, 254, 255, 0.62);
 }
 
 table.tbl {
@@ -807,22 +959,29 @@ table.tbl {
 }
 
 table.tbl th {
-  padding: 9px 12px;
-  font-size: 12.5px;
-  font-weight: 700;
+  padding: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
   text-align: left;
   white-space: nowrap;
-  color: var(--text-2);
-  background: rgba(211, 230, 251, 0.72);
-  border-bottom: 1px solid rgba(0, 122, 255, 0.14);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  color: #58748f;
+  background: rgba(226, 239, 253, 0.78);
+  border-bottom: 1px solid rgba(0, 122, 255, 0.18);
+}
+
+table.tbl th:first-child {
+  padding-left: 16px;
 }
 
 table.tbl td {
-  padding: 10px 12px;
-  vertical-align: top;
-  border-bottom: 1px solid rgba(0, 122, 255, 0.09);
+  padding: 11px 14px;
+  vertical-align: middle;
+  border-bottom: 1px solid rgba(0, 122, 255, 0.11);
+}
+
+table.tbl td:first-child {
+  padding-left: 16px;
 }
 
 table.tbl tbody tr:last-child td {
@@ -830,11 +989,11 @@ table.tbl tbody tr:last-child td {
 }
 
 table.tbl tbody tr {
-  transition: background 0.14s;
+  transition: background 0.14s var(--ease);
 }
 
 table.tbl tbody tr:hover {
-  background: rgba(0, 122, 255, 0.055);
+  background: rgba(0, 122, 255, 0.07);
 }
 
 table.tbl td.num,
@@ -847,15 +1006,33 @@ table.tbl td.nowrap {
   white-space: nowrap;
 }
 
+/* 时间列：等宽数字 + 略淡，避免和主体内容抢注意力 */
+table.tbl td.muted.mono,
+table.tbl td .mono {
+  font-variant-numeric: tabular-nums;
+}
+
 .cell-main {
   font-weight: 600;
   color: var(--text);
+  line-height: 1.45;
 }
 
 .cell-sub {
-  margin-top: 1px;
-  font-size: 12px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text-3);
+}
+
+/* 表里的 UUID / 接口名一律退到背景 */
+.cell-sub.mono,
+.cell-sub .mono,
+table.tbl td .mono {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: -0.15px;
+  opacity: 0.78;
 }
 
 /* ───────────────── 徽章 / 胶囊 ───────────────── */
@@ -863,19 +1040,31 @@ table.tbl td.nowrap {
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 9px;
+  gap: 5px;
+  height: 21px;
+  padding: 0 9px 0 8px;
   border-radius: 20px;
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
+  letter-spacing: 0.1px;
   line-height: 1;
   white-space: nowrap;
   color: var(--text-2);
   background: rgba(228, 240, 255, 0.66);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+/* 状态点用 currentColor，各语义色自动跟随，不必为每档单独写 */
+.badge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
 }
 
 .badge.ok {
@@ -937,11 +1126,60 @@ table.tbl td.nowrap {
 
 /* ───────────────── 空态 / 载入 / 错误 ───────────────── */
 
+/* 空态默认横向：图标与文案并排，高度压到 100px 上下。
+   纵向大块留白在并排双卡里会吃掉半屏，横向更克制。 */
 .state {
-  padding: 36px 16px;
-  font-size: 13px;
-  text-align: center;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  padding: 30px 16px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
   color: var(--text-3);
+}
+
+.state.loading {
+  gap: 9px;
+  padding: 30px 16px;
+}
+
+/* 错误态信息多（消息 + traceId + 重试），仍用纵向居中 */
+.state.err {
+  flex-direction: column;
+  gap: 11px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.state-ico {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: var(--primary);
+  background: rgba(0, 122, 255, 0.07);
+  border: 1px dashed rgba(0, 122, 255, 0.24);
+}
+
+.state-ico svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  opacity: 0.9;
+}
+
+.state-msg {
+  max-width: 44ch;
+}
+
+.state-trace {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  opacity: 0.7;
 }
 
 .state .big {
@@ -952,6 +1190,13 @@ table.tbl td.nowrap {
 
 .state.err {
   color: var(--err);
+}
+
+.state.err .state-ico {
+  color: var(--err);
+  background: var(--err-soft);
+  border-color: var(--err-line);
+  border-style: solid;
 }
 
 .spinner {
@@ -1053,11 +1298,11 @@ table.tbl td.nowrap {
 }
 
 .mt {
-  margin-top: 14px;
+  margin-top: 16px;
 }
 
 .mb {
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 
 /* ───────────────── 门禁 ───────────────── */
@@ -1184,11 +1429,11 @@ table.tbl td.nowrap {
 
 .note {
   display: flex;
-  gap: 9px;
-  padding: 11px 14px;
+  gap: 10px;
+  padding: 12px 15px;
   border-radius: var(--r-sm);
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 1.7;
   color: #24507f;
   background: rgba(0, 122, 255, 0.09);
   border: 1px solid rgba(0, 122, 255, 0.2);
@@ -1206,9 +1451,34 @@ table.tbl td.nowrap {
   border-color: var(--err-line);
 }
 
+/* 提示符做成实心圆徽标，比裸字符干净，也不会跟正文混排 */
 .note .i {
   flex: none;
-  font-weight: 800;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font: 800 10.5px/1 var(--sans);
+  color: #fff;
+  background: rgba(0, 122, 255, 0.88);
+}
+
+.note.warn .i {
+  background: #d9930f;
+}
+
+.note.err .i {
+  background: #d0443a;
+}
+
+.note code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: rgba(0, 122, 255, 0.1);
 }
 
 /* ───────────────── 拖拽上传 ───────────────── */
@@ -1369,9 +1639,9 @@ table.tbl td.nowrap {
   justify-content: center;
   padding: 44px 24px;
   background:
-    radial-gradient(660px 400px at 80% 0%, rgba(255, 255, 255, 0.38), transparent 58%),
-    radial-gradient(640px 460px at -2% 102%, rgba(0, 122, 255, 0.2), transparent 66%),
-    linear-gradient(160deg, #dcebfd 0%, #c9dcf7 100%);
+    radial-gradient(660px 400px at 80% 0%, rgba(255, 255, 255, 0.2), transparent 58%),
+    radial-gradient(640px 460px at -2% 102%, rgba(0, 122, 255, 0.26), transparent 66%),
+    linear-gradient(160deg, #d5e7fc 0%, #c2d8f5 100%);
 }
 
 .auth-form .inner {
@@ -1556,4 +1826,70 @@ table.tbl td.nowrap {
   font-weight: 800;
   letter-spacing: 0.8px;
   color: var(--primary-deep);
+}
+
+/* ───────────────── 入场与悬浮细节 ───────────────── */
+
+/* 页面切换到新视图时，各块轻微上浮依次出现。
+   用 backwards 而不是 both：动画结束后不残留 transform，
+   否则会盖掉 .stat:hover 的 translateY。 */
+@keyframes hm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.content > * {
+  animation: hm-rise 0.34s var(--ease) backwards;
+}
+
+.content > *:nth-child(2) {
+  animation-delay: 0.05s;
+}
+
+.content > *:nth-child(3) {
+  animation-delay: 0.1s;
+}
+
+.content > *:nth-child(4) {
+  animation-delay: 0.15s;
+}
+
+.content > *:nth-child(5) {
+  animation-delay: 0.2s;
+}
+
+/* 表格行悬浮时首列浮出一条蓝边，视线能跟着行走 */
+table.tbl tbody tr td:first-child {
+  box-shadow: inset 2px 0 0 transparent;
+  transition: box-shadow 0.16s var(--ease);
+}
+
+table.tbl tbody tr:hover td:first-child {
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+/* 卡片描边有反馈，但只在色相上动一点，不抢内容 */
+.card {
+  transition: border-color 0.2s var(--ease);
+}
+
+.card:hover {
+  border-color: rgba(0, 122, 255, 0.24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content > *,
+  .stat,
+  .card,
+  .btn,
+  table.tbl tbody tr {
+    animation: none !important;
+    transition: none !important;
+  }
 }
