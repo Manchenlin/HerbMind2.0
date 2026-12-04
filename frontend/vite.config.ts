@@ -19,7 +19,8 @@ export default defineConfig({
         changeOrigin: true
       },
       '/v3api': {
-        target: 'http://localhost:8092',
+        // backend3 默认 server.port=8080（见 backend3_0/src/main/resources/application.yml）
+        target: 'http://localhost:8080',
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/v3api/, '')
       }
