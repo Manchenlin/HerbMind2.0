@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 342baad68035327b -->
+<!-- SOURCE_HASH: 39a7d0c0bfd92919 -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 52 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 53 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -543,9 +543,32 @@
 |---|---|---|
 <!-- HAND:END -->
 
+### `GET /api/app/progress`
+
+读回／记录最后阅读位置（归 M-12，唯一写者是 `reading_progress`）
+
+- **覆盖需求**：`FR-203`、`FR-702`
+
+<!-- HAND:BEGIN GET /api/app/progress -->
+#### 请求
+
+无参数（令牌即用户）。
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `bookId` | string | 最后阅读的书 `book.id` |
+| `chapterId` | string | 最后阅读的章 `chapter.id` |
+| `unitId` | string | 最后阅读的单元 `content_unit.id` |
+| `updatedAt` | string | ISO-8601 上次写入时刻 |
+
+从未阅读过返回 `data=null`（不是 `3001`：还没读是正常状态）；所属书已不在 `已入库` 或单元已删同样为 `null`。与 `PUT` 同一资源同一路径。
+<!-- HAND:END -->
+
 ### `PUT /api/app/progress`
 
-记录最后阅读位置（归 M-12，唯一写者是 `reading_progress`）
+读回／记录最后阅读位置（归 M-12，唯一写者是 `reading_progress`）
 
 - **覆盖需求**：`FR-203`、`FR-702`
 
