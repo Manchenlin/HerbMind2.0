@@ -73,14 +73,14 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `account` | string | 是 | 4～32 位字母、数字或下划线，区分大小写；落 `app_user.openid`，全局唯一 |
-| `password` | string | 是 | 8～64 位明文，只存 bcrypt |
+| `account` | string | 是 | 3～30 个字符，区分大小写；落 `app_user.openid`，全局唯一 |
+| `password` | string | 是 | 6～64 位明文，只存 bcrypt |
 
 #### 响应 `data`
 
 与 `POST /api/app/auth/login` 完全一致：`{token, tokenType, expiresAt, user:{userId, account, role}}`，`role` 固定 `学习者`；注册成功即可直接使用 `token`，无需再登录。
 
-失败：账号格式或口令长度不合规、账号已存在均返 HTTP 200 + `code=1001`（HTTP 状态与业务码的映射见统一约定）。
+失败：账号或口令长度不合规、账号已存在均返 HTTP 200 + `code=1001`（HTTP 状态与业务码的映射见统一约定）。
 <!-- HAND:END -->
 
 ### `POST /api/app/auth/bind`

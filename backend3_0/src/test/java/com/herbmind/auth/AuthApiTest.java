@@ -241,7 +241,7 @@ class AuthApiTest {
     }
 
     @Test
-    @DisplayName("注册校验：账号重复（含管理员账号）、账号格式不合规、口令过短都返 1001 且不建号")
+    @DisplayName("注册校验：账号重复（含管理员账号）、账号过短或过长、口令过短都返 1001 且不建号")
     void registerRejectsDuplicateAndInvalidInput() throws Exception {
         // 管理员账号也必须是注册规则内的形态，才能确认拒绝原因是"被占用"而不是格式
         String adminAccount = "adm_" + UUID.randomUUID().toString().substring(0, 8);
@@ -263,13 +263,13 @@ class AuthApiTest {
 
         String badAccount = "ab";
         assertThat(json(register(badAccount, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
-        String badChars = "bad-" + UUID.randomUUID().toString().substring(0, 6);
-        assertThat(json(register(badChars, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
+        String tooLong = "reg_" + "x".repeat(27);
+        assertThat(json(register(tooLong, "Passw0rd!")).path("code").asInt()).isEqualTo(1001);
         String badPasswordAccount = "reg_" + UUID.randomUUID().toString().substring(0, 8);
-        assertThat(json(register(badPasswordAccount, "1234567")).path("code").asInt()).isEqualTo(1001);
+        assertThat(json(register(badPasswordAccount, "12345")).path("code").asInt()).isEqualTo(1001);
 
         assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", badAccount)).isZero();
-        assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", badChars)).isZero();
+        assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", tooLong)).isZero();
         assertThat(count("SELECT count(*) FROM app_user WHERE openid = ?", badPasswordAccount)).isZero();
     }
 

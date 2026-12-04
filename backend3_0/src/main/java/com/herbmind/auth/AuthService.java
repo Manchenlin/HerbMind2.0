@@ -12,7 +12,6 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * 登录、注册、登出与当前用户（M-01，docs/05 §14.2）。
@@ -26,9 +25,10 @@ public class AuthService {
     /** 账号不存在与口令错误共用同一句，避免枚举账号（docs/05 §18 UI-L01）。 */
     private static final String BAD_CREDENTIALS = "账号或口令不正确";
 
-    /** 学习者自注册的账号形态：4～32 位字母、数字或下划线（docs/05 §14.2）。 */
-    private static final Pattern ACCOUNT_PATTERN = Pattern.compile("^[A-Za-z0-9_]{4,32}$");
-    private static final int PASSWORD_MIN = 8;
+    /** 学习者自注册的账号与口令长度：与前端注册页提示一致（3～30 个字符、口令至少 6 位，docs/05 §14.2）。 */
+    private static final int ACCOUNT_MIN = 3;
+    private static final int ACCOUNT_MAX = 30;
+    private static final int PASSWORD_MIN = 6;
     private static final int PASSWORD_MAX = 64;
 
     private final AuthRepository repo;
@@ -74,13 +74,15 @@ public class AuthService {
     /**
      * 学习者自注册（docs/05 §14.2）。
      * <p>只建 {@code role='学习者'} 的账号，注册成功直接签发令牌，前端不必再登录一次。
+     * <p>账号 3～30 个字符、口令 6～64 位，与已合并的前端注册页提示保持一致。
      * <p>唯一性以 {@code uq_app_user_openid} 为准：先查后插在并发下仍有窗口，所以直接插入并捕获冲突。
      */
     public LoginResult register(RegisterRequest request) {
         String account = request == null ? null : trim(request.account());
         String password = request == null ? null : request.password();
-        if (account == null || !ACCOUNT_PATTERN.matcher(account).matches()) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "账号需为 4～32 位字母、数字或下划线");
+        if (account == null || account.length() < ACCOUNT_MIN || account.length() > ACCOUNT_MAX) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "账号需为 " + ACCOUNT_MIN + "～" + ACCOUNT_MAX + " 个字符");
         }
         if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
             throw new BizException(ErrorCode.PARAM_INVALID,
@@ -91,7 +93,7 @@ public class AuthService {
         try {
             repo.insertAccount(userId, account, AuthPrincipal.ROLE_LEARNER, encoder.encode(password));
         } catch (DuplicateKeyException e) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "该账号已被占用，请换一个");
+            throw new BizException(ErrorCode.PARAM_INVALID, "该账号已存在，请直接登录");
         }
         JwtService.Issued issued = jwt.issue(userId, account, AuthPrincipal.ROLE_LEARNER);
         return new LoginResult(issued.token(), "Bearer", issued.expiresAt(),
