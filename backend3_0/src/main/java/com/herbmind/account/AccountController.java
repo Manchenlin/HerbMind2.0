@@ -33,6 +33,13 @@ public class AccountController {
         this.service = service;
     }
 
+    /** 与 PUT 同一资源：读回最后阅读位置，未阅读过返回 data=null。 */
+    @GetMapping("/progress")
+    public ApiResponse<Map<String, Object>> progress(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(service.progress(userId(principal)));
+    }
+
     @PutMapping("/progress")
     public ApiResponse<Map<String, Object>> saveProgress(
             @AuthenticationPrincipal AuthPrincipal principal,

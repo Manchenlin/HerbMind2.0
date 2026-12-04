@@ -76,6 +76,16 @@ public class AccountRepository {
         return new ProgressRow(bookId, chapterId, unitId, now);
     }
 
+    /** 读回本人最后阅读位置；是否可用（书已入库）由服务层判断。 */
+    public Optional<ProgressRow> findProgress(String userId) {
+        return jdbc.query("SELECT book_id, chapter_id, unit_id, updated_at FROM reading_progress"
+                        + " WHERE user_id = ?",
+                (rs, i) -> new ProgressRow(rs.getString("book_id"), rs.getString("chapter_id"),
+                        rs.getString("unit_id"),
+                        rs.getObject("updated_at", OffsetDateTime.class)),
+                userId).stream().findFirst();
+    }
+
     public List<FavoriteRow> findFavorites(String userId) {
         return jdbc.query("SELECT id, object_type, object_id, created_at FROM favorite"
                         + " WHERE user_id = ? ORDER BY created_at DESC, id DESC",

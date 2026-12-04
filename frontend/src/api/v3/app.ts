@@ -175,6 +175,29 @@ export const removeNote = (id: string) => delReq<{ id: string; deleted: boolean 
 export const saveProgress = (bookId: string, chapterId: string, unitId: string) =>
   putJSON<{ updatedAt: string }>('/api/app/progress', { bookId, chapterId, unitId })
 
+export interface Progress {
+  bookId: string
+  chapterId: string
+  unitId: string
+  updatedAt: string
+}
+
+/** 读回最后阅读位置；从未读过返回 null（FR-203、FR-702） */
+export const progress = () => request<Progress | null>('/api/app/progress')
+
+/** 内容规模（接入期只读端点，见 docs/05 §10.3） */
+export interface Stats {
+  books: number
+  chapters: number
+  units: number
+  clauses: number
+  formulas: number
+  herbs: number
+  compositions: number
+  cases: number
+}
+export const stats = () => request<Stats>('/api/app/stats')
+
 export const clearRecords = () => delReq<{ deleted: Record<string, number> }>('/api/app/me/learning-records')
 
 export interface Question {

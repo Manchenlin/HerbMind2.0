@@ -31,7 +31,7 @@
         <div v-else-if="!page.list.length" class="muted">本节暂无正文。</div>
 
         <template v-else>
-          <article v-for="u in page.list" :key="u.id" class="unit">
+          <article v-for="u in page.list" :id="`u-${u.id}`" :key="u.id" class="unit">
             <div class="uhead">
               <span v-if="u.clauseNo" class="no">第 {{ u.clauseNo }} 条</span>
               <span v-if="u.sourceNature" class="chip">{{ u.sourceNature }}</span>
@@ -58,9 +58,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { books, chapters, units, type Chapter, type Page, type Unit } from '@/api/v3/app'
+import { books, chapters, saveProgress, units, type Chapter, type Page, type Unit } from '@/api/v3/app'
 
 const route = useRoute()
 const router = useRouter()
@@ -97,12 +97,41 @@ async function loadUnits(p = 1) {
   try {
     page.value = await units(chapterId.value, p, 40)
     router.replace({ query: { ...route.query, chapterId: chapterId.value } })
+    scheduleSave(page.value.list[0]?.id || '')
+    await nextTick()
+    scrollToAnchor()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '正文加载失败'
   } finally {
     unitsLoading.value = false
   }
 }
+
+/* 阅读进度：切章或翻页后 2 秒写一次，离开页面立即补写（FR-203、FR-702） */
+let saveTimer: number | undefined
+let pendingUnitId = ''
+
+function scheduleSave(unitId: string) {
+  if (!unitId || !bookId.value || !chapterId.value) return
+  pendingUnitId = unitId
+  window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(flushSave, 2000)
+}
+
+function flushSave() {
+  window.clearTimeout(saveTimer)
+  const unitId = pendingUnitId
+  pendingUnitId = ''
+  if (unitId) saveProgress(bookId.value, chapterId.value, unitId).catch(() => {})
+}
+
+/** 从首页「继续阅读」进来时定位到上次那一段；不在本页则忽略 */
+function scrollToAnchor() {
+  const id = String(route.query.unitId || '')
+  if (id) document.getElementById(`u-${id}`)?.scrollIntoView({ block: 'center' })
+}
+
+onBeforeUnmount(flushSave)
 
 function select(id: string) {
   if (id === chapterId.value) return

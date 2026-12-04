@@ -51,6 +51,9 @@ public class BookCatalogService {
     public record RejectRequest(String reason) {
     }
 
+    public record CreateBookRequest(String name, String author, String dynasty, String edition) {
+    }
+
     /** 学习者提交：字段先校验，再送检；检测不可用时落"待检"，不阻断本人继续使用（FR-901、FR-902）。 */
     public Map<String, Object> submit(SubmitRequest request, AuthPrincipal principal) {
         requireLogin(principal);
@@ -174,18 +177,50 @@ public class BookCatalogService {
         String selected = normalize(status, BOOK_STATUSES, "书目状态");
         List<Map<String, Object>> list = new ArrayList<>();
         for (BookApplicationRepository.BookRow row : repo.findBooks(selected)) {
-            Map<String, Object> data = new LinkedHashMap<>();
-            data.put("bookId", row.id());
-            data.put("applicationId", row.applicationId());
-            data.put("name", row.name());
-            data.put("author", row.author());
-            data.put("dynasty", row.dynasty());
-            data.put("edition", row.edition());
-            data.put("status", row.status());
-            data.put("createdAt", row.createdAt());
-            list.add(data);
+            list.add(bookView(row));
         }
         return list;
+    }
+
+    /**
+     * 手工补录一本「待导入」书目（接入期端点，docs/05 §10.3「书目补充」）。
+     * <p>审核链在内容安全适配器接入前会被 {@code 3005} 挡住（D-083），这条是管理员唯一的建书入口；
+     * 建出的书 {@code application_id} 为空，与 §11.6「手工补录的书为空」一致，不影响申请→通过的路径。
+     */
+    public Map<String, Object> createBook(CreateBookRequest request, AuthPrincipal principal) {
+        requireLogin(principal);
+        CreateBookRequest body = request == null
+                ? new CreateBookRequest(null, null, null, null) : request;
+        String name = required(body.name(), "书名", 200);
+        String author = required(body.author(), "作者", 100);
+        String dynasty = optional(body.dynasty(), "朝代", 50);
+        String edition = required(body.edition(), "版本", 200);
+
+        String bookId = UUID.randomUUID().toString();
+        tx.executeWithoutResult(status -> {
+            repo.insertBook(bookId, null, name, author, dynasty, edition, "待导入");
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("bookId", bookId);
+            detail.put("name", name);
+            audit.record(principal.userId(), "书目补录", "book", bookId, "成功", detail);
+        });
+
+        BookApplicationRepository.BookRow row = repo.findBook(bookId)
+                .orElseThrow(() -> new BizException(ErrorCode.INTERNAL_ERROR, "书目写入后未能读取"));
+        return bookView(row);
+    }
+
+    private Map<String, Object> bookView(BookApplicationRepository.BookRow row) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("bookId", row.id());
+        data.put("applicationId", row.applicationId());
+        data.put("name", row.name());
+        data.put("author", row.author());
+        data.put("dynasty", row.dynasty());
+        data.put("edition", row.edition());
+        data.put("status", row.status());
+        data.put("createdAt", row.createdAt());
+        return data;
     }
 
     private Map<String, Object> applicationView(BookApplicationRepository.ApplicationRow row,

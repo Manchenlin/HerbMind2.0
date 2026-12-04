@@ -48,23 +48,52 @@
               {{ b.name }} · {{ b.author || '佚名' }} · {{ b.edition || '未标版本' }}
             </option>
           </select>
-          <div class="hint">
-            只列「待导入」状态的书。已入库的书要换底本，必须先新建一本待导入的书。
+          <div class="hint" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+            <span>只列「待导入」状态的书。已入库的书要换底本，必须先新建一本待导入的书。</span>
+            <button class="btn xs" type="button" :disabled="loadingBooks" @click="loadBooks">
+              刷新书目
+            </button>
           </div>
         </div>
 
-        <!-- 没有待导入书目：给出唯一可行的建书方式（后端无建书接口） -->
+        <!-- 没有待导入书目：本页直接补录一本，不再要求去执行 SQL -->
         <div v-if="!loadingBooks && !books.length" class="note warn mb">
           <span class="i">!</span>
           <div style="min-width: 0">
-            <b>库里没有「待导入」的书目</b>，这里没法上传。后端没有建书接口，
-            要走「学习者提交申请 → 管理端审核通过」，但审核当前会被内容安全检测挡住，
-            所以联调期请直接执行 SQL 建一本：
-            <pre
-              class="mono"
-              style="margin: 8px 0; padding: 9px 11px; background: rgba(255, 255, 255, 0.72); border: 1px solid var(--warn-line); border-radius: 9px; white-space: pre-wrap; word-break: break-all; font-size: 12px"
-            >{{ CREATE_BOOK_SQL }}</pre>
-            <button class="btn xs" type="button" @click="copySql">复制 SQL</button>
+            <b>库里没有「待导入」的书目</b>，先建一本再上传底本。
+            <div class="row wrap" style="gap: 8px; margin: 10px 0 6px">
+              <input
+                v-model="draft.name"
+                class="input"
+                style="max-width: 170px"
+                placeholder="书名（必填）"
+              />
+              <input
+                v-model="draft.author"
+                class="input"
+                style="max-width: 110px"
+                placeholder="作者（必填）"
+              />
+              <input
+                v-model="draft.edition"
+                class="input"
+                style="max-width: 150px"
+                placeholder="版本（必填）"
+              />
+              <button class="btn primary sm" type="button" :disabled="creating" @click="createBook">
+                <span v-if="creating" class="spinner"></span>
+                {{ creating ? '创建中…' : '新建待导入书目' }}
+              </button>
+            </div>
+            <div class="small" style="margin-top: 4px">
+              申请审核链在内容安全适配器接入前会被 3005 挡住（D-083），所以这里直接补录、不经过申请。
+              也可以手工执行 SQL：
+              <pre
+                class="mono"
+                style="margin: 8px 0; padding: 9px 11px; background: #fff; border: 1px solid #f2e0bd; border-radius: 7px; white-space: pre-wrap; word-break: break-all; font-size: 12px"
+              >{{ CREATE_BOOK_SQL }}</pre>
+              <button class="btn xs" type="button" @click="copySql">复制 SQL</button>
+            </div>
           </div>
         </div>
 
@@ -126,11 +155,16 @@
         </div>
 
         <div class="row mt">
-          <button class="btn primary" type="submit" :disabled="!bookId || !file || submitting">
+          <button
+            class="btn primary"
+            type="submit"
+            :disabled="!bookId || !file || submitting"
+            :title="submitHint"
+          >
             <span v-if="submitting" class="spinner"></span>
             {{ submitting ? '导入中…' : '开始导入' }}
           </button>
-          <span class="small muted">导入成功后书会自动变为「已入库」</span>
+          <span class="small muted">{{ submitHint }}</span>
         </div>
       </form>
     </div>
@@ -169,8 +203,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
+  createBook as createAdminBook,
   createImportTask,
   listBooks,
   type AdminBook,
@@ -201,10 +236,21 @@ const books = ref<AdminBook[]>([])
 const loadingBooks = ref(false)
 const bookId = ref('')
 
+/** 没有待导入书目时，直接在本页补录一本（POST /admin/books，接入期端点） */
+const draft = reactive({ name: '', author: '', edition: '' })
+const creating = ref(false)
+
 const fileInput = ref<HTMLInputElement | null>(null)
 const file = ref<File | null>(null)
 const dragOver = ref(false)
 const ext = computed(() => (file.value ? (file.value.name.split('.').pop() || '').toLowerCase() : ''))
+
+const submitHint = computed(() => {
+  if (!books.value.length) return '先新建一本「待导入」书目'
+  if (!bookId.value) return '请选择目标书目'
+  if (!file.value) return '请选择底本文件'
+  return '导入成功后书会自动变为「已入库」'
+})
 
 const submitting = ref(false)
 const elapsed = ref(0)
@@ -238,6 +284,31 @@ async function loadBooks() {
 
 function pick() {
   fileInput.value?.click()
+}
+
+/** 补录一本待导入书目，成功后刷新列表并自动选中 */
+async function createBook() {
+  const name = draft.name.trim()
+  const author = draft.author.trim()
+  const edition = draft.edition.trim()
+  if (!name || !author || !edition) {
+    toastErr('书名、作者、版本都要填')
+    return
+  }
+  creating.value = true
+  try {
+    const book = await createAdminBook({ name, author, edition })
+    draft.name = ''
+    draft.author = ''
+    draft.edition = ''
+    toastOk(`已新建《${book.name}》，可以上传底本了`)
+    await loadBooks()
+    bookId.value = book.bookId
+  } catch (e) {
+    toastErr((e as ApiError).message)
+  } finally {
+    creating.value = false
+  }
 }
 
 function accept(f: File) {

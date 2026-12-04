@@ -19,7 +19,7 @@ FR-121,api,POST /api/admin/import-tasks/{id}/sampling;GET /api/admin/import-task
 FR-122,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,门禁在导入收尾环节拦截并列出原因
 FR-201,api,GET /api/app/chapters/{id}/units?page=&size=,分页按篇内序号升序，不重排不合并
 FR-202,api,GET /api/app/books;GET /api/app/books/{id}/chapters,书列表是导航树根，再进多层章节树
-FR-203,api,PUT /api/app/progress,最后阅读位置
+FR-203,api,GET /api/app/progress;PUT /api/app/progress,最后阅读位置的写入与读回
 FR-204,api,GET /api/app/units/{id},单元详情带出处块；"常驻显示"由前端承担，不需要额外端点
 FR-205,api,GET /api/app/formulas/{id},跳转目标由详情接口提供；跳转与返回态在前端
 FR-206,rule,GET /api/app/units/{id},显示值直出不做转换；用逐字比对用例验证
@@ -65,7 +65,7 @@ FR-606,api,GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/conflicts/
 FR-607,rule,,无自动合并逻辑，代码审查项
 FR-608,deferred,,延后项
 FR-701,api,POST /api/app/auth/register;POST /api/app/auth/login;POST /api/app/auth/bind;GET /api/app/auth/me,账号口令登录与学习者自注册（v0.43）；bind 待小程序端落地（未验）
-FR-702,api,PUT /api/app/progress;GET /api/app/favorites;GET /api/app/notes;GET /api/app/wrong-answers?page=,同一账号读同一份数据
+FR-702,api,GET /api/app/progress;PUT /api/app/progress;GET /api/app/favorites;GET /api/app/notes;GET /api/app/wrong-answers?page=,同一账号读同一份数据
 FR-703,api,GET /api/app/favorites;POST /api/app/favorites;DELETE /api/app/favorites/{id};GET /api/app/notes;POST /api/app/notes;PATCH /api/app/notes/{id};DELETE /api/app/notes/{id},收藏与笔记的增删改查
 FR-704,rule,,数据表不含患者信息字段，建模约束
 FR-705,api,DELETE /api/app/me/learning-records,删除本人学习记录（进度/收藏/笔记/作答/复习五类行，账号保留）；v0.9 补端点，v0.38 修正范围
