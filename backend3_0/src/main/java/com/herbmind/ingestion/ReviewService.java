@@ -2,6 +2,7 @@ package com.herbmind.ingestion;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
@@ -35,31 +36,41 @@ public class ReviewService {
     private static final String TYPE_NATURE = "nature";
     private static final String TYPE_ENTITY = "entity";
     private static final String TYPE_COLLISION = "collision";
-    private static final List<String> TYPE_ORDER = List.of(TYPE_NATURE, TYPE_ENTITY, TYPE_COLLISION);
+    private static final String TYPE_HERB = "herb";
+    private static final List<String> TYPE_ORDER =
+            List.of(TYPE_NATURE, TYPE_ENTITY, TYPE_HERB, TYPE_COLLISION);
     private static final Map<String, String> TYPE_LABELS = Map.of(
             TYPE_NATURE, "性质未确认",
             TYPE_ENTITY, "实体未匹配",
+            TYPE_HERB, "药味未匹配",
             TYPE_COLLISION, "碰撞挂起");
     private static final Map<String, String> TYPE_ALIASES = Map.of(
             TYPE_NATURE, TYPE_NATURE, "性质未确认", TYPE_NATURE,
             TYPE_ENTITY, TYPE_ENTITY, "实体未匹配", TYPE_ENTITY,
+            TYPE_HERB, TYPE_HERB, "药味未匹配", TYPE_HERB,
             TYPE_COLLISION, TYPE_COLLISION, "碰撞挂起", TYPE_COLLISION);
     private static final int EXCERPT_LENGTH = 80;
 
     private final ReviewRepository repo;
+    private final ImportRepository importRepo;
     private final VocabService vocab;
     private final ObjectMapper json;
     private final AuditLogWriter audit;
 
-    public ReviewService(ReviewRepository repo, VocabService vocab, ObjectMapper json,
-                         AuditLogWriter audit) {
+    public ReviewService(ReviewRepository repo, ImportRepository importRepo, VocabService vocab,
+                         ObjectMapper json, AuditLogWriter audit) {
         this.repo = repo;
+        this.importRepo = importRepo;
         this.vocab = vocab;
         this.json = json;
         this.audit = audit;
     }
 
     public record SamplingRequest(Integer ratio, Integer minCount) {
+    }
+
+    /** 碰撞处置动作（FR-817）：确认合并／保留两条／判为噪声。 */
+    public record CollisionResolution(String action, String note) {
     }
 
     public PageResult<Map<String, Object>> reviewItems(String taskId, String type, int page, int size) {
@@ -201,6 +212,7 @@ public class ReviewService {
         return switch (type) {
             case TYPE_NATURE -> repo.countNaturePending(task.bookId());
             case TYPE_ENTITY -> unmatchedFormulas(task.bookId()).size();
+            case TYPE_HERB -> unmatchedHerbs(task.bookId()).size();
             case TYPE_COLLISION -> repo.countPendingCollisions(task.id());
             default -> 0;
         };
@@ -210,6 +222,7 @@ public class ReviewService {
         return switch (type) {
             case TYPE_NATURE -> natureItems(task.bookId(), offset, limit);
             case TYPE_ENTITY -> entityItems(task.bookId(), offset, limit);
+            case TYPE_HERB -> herbItems(task.bookId(), offset, limit);
             case TYPE_COLLISION -> collisionItems(task.id(), offset, limit);
             default -> List.of();
         };
@@ -253,6 +266,130 @@ public class ReviewService {
                 .toList();
     }
 
+    /**
+     * 碰撞处置（FR-817）：三个动作都写判定与审计，并把挂起单元按载荷补写入库。
+     * <p>挂起单元在导入时从未入库、底本临时文件也已删除，因此"补写"只能依赖导入时存下的载荷；
+     * 旧版本的碰撞没有载荷，此时只拒绝并提示，不做半成品。
+     */
+    @Transactional
+    public Map<String, Object> resolveCollision(String taskId, String collisionId,
+                                                CollisionResolution request, String actorId) {
+        ReviewRepository.TaskScope task = repo.findTask(taskId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "导入任务不存在"));
+        ReviewRepository.CollisionDetail detail = repo.findCollision(taskId, collisionId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "碰撞记录不存在"));
+        if (!"未确认".equals(detail.verdict())) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE,
+                    "该碰撞已处置为「" + detail.verdict() + "」，不能重复处置");
+        }
+
+        String action = request == null ? null : request.action();
+        String verdict;
+        boolean insertFirst;
+        boolean insertSecond;
+        if ("确认合并".equals(action) || "确认重复".equals(action)) {
+            verdict = "确认重复";
+            insertFirst = true;
+            insertSecond = false;
+        } else if ("保留两条".equals(action) || "确认不同".equals(action)) {
+            verdict = "确认不同";
+            insertFirst = true;
+            insertSecond = true;
+        } else if ("判为噪声".equals(action) || "噪声".equals(action)) {
+            verdict = "噪声";
+            insertFirst = false;
+            insertSecond = false;
+        } else {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "处置动作只支持「确认合并」「保留两条」「判为噪声」");
+        }
+        if ((insertFirst && detail.payloadA() == null) || (insertSecond && detail.payloadB() == null)) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "该碰撞记录缺少挂起正文，无法补写入库");
+        }
+
+        String unitA = insertFirst ? insertSuspended(task.bookId(), detail.payloadA()) : null;
+        String unitB = insertSecond ? insertSuspended(task.bookId(), detail.payloadB()) : null;
+        String note = request.note() == null || request.note().isBlank() ? null : request.note().strip();
+        if (repo.resolveCollision(collisionId, verdict, note, actorId, unitA, unitB) == 0) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "该碰撞已被处置，请刷新后重试");
+        }
+
+        List<String> unitIds = new ArrayList<>();
+        if (unitA != null) {
+            unitIds.add(unitA);
+        }
+        if (unitB != null) {
+            unitIds.add(unitB);
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("collisionId", collisionId);
+        data.put("verdict", verdict);
+        data.put("insertedUnits", unitIds.size());
+        data.put("unitIds", unitIds);
+        data.put("pendingCollisions", repo.countPendingCollisions(taskId));
+
+        Map<String, Object> detailMap = new LinkedHashMap<>();
+        detailMap.put("action", action);
+        detailMap.put("verdict", verdict);
+        detailMap.put("insertedUnits", unitIds.size());
+        audit.record(actorId, "COLLISION_RESOLVE", "norm_collision", collisionId, "成功", detailMap);
+        return data;
+    }
+
+    /** 按载荷把挂起单元原样插回 {@code content_unit}，并补它对方剂的提及。 */
+    private String insertSuspended(String bookId, String payloadJson) {
+        JsonNode payload;
+        try {
+            payload = json.readTree(payloadJson);
+        } catch (JsonProcessingException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "碰撞载荷解析失败");
+        }
+        String id = UUID.randomUUID().toString();
+        importRepo.insertUnit(id, bookId,
+                text(payload, "chapterId"), payload.path("seq").asInt(),
+                text(payload, "displayText"), text(payload, "normText"), text(payload, "normVersion"),
+                text(payload, "nature"), text(payload, "clauseNo"),
+                text(payload, "quotedFromBook"), text(payload, "quotedFromChapter"),
+                text(payload, "quotedFromClause"),
+                payload.path("criteriaComplete").asBoolean(false),
+                text(payload, "criteriaMissingNote"));
+        String primary = text(payload, "primaryNorm");
+        for (JsonNode norm : payload.path("formulaNorms")) {
+            String formulaId = importRepo.formulaIdByNorm(bookId, norm.asText());
+            if (formulaId != null) {
+                importRepo.insertMention(UUID.randomUUID().toString(), id, formulaId,
+                        norm.asText().equals(primary));
+            }
+        }
+        return id;
+    }
+
+    private String text(JsonNode node, String field) {
+        JsonNode value = node.get(field);
+        return value == null || value.isNull() ? null : value.asText();
+    }
+
+    /** 未入词表的药味（FR-811）：按出现次数倒序，与报告的「药味未匹配数」同源同口径。 */
+    private List<ImportRepository.HerbCount> unmatchedHerbs(String bookId) {
+        return importRepo.herbCounts(bookId).stream()
+                .filter(h -> !vocab.herbRegistered(h.normName()) && !vocab.isStopped(h.normName()))
+                .toList();
+    }
+
+    private List<Map<String, Object>> herbItems(String bookId, int offset, int limit) {
+        List<ImportRepository.HerbCount> unmatched = unmatchedHerbs(bookId);
+        List<Map<String, Object>> items = new ArrayList<>();
+        int to = Math.min(unmatched.size(), offset + limit);
+        for (int i = offset; i < to; i++) {
+            ImportRepository.HerbCount herb = unmatched.get(i);
+            String dosage = herb.exampleDosage() == null ? "" : "（" + herb.exampleDosage() + "）";
+            items.add(item(TYPE_HERB, herb.name() + " ×" + herb.count(),
+                    herb.exampleFormula() + dosage,
+                    "药名不在词表中：组成已入库但不可判分，确认后即可参与判分", herb.herbId()));
+        }
+        return items;
+    }
+
     private Map<String, Object> item(String type, String ref, String excerpt, String reason, String targetId) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("type", type);
@@ -270,7 +407,8 @@ public class ReviewService {
         }
         String normalized = TYPE_ALIASES.get(type.strip());
         if (normalized == null) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "待校对类型只支持 nature／entity／collision 或对应中文标签");
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "待校对类型只支持 nature／entity／herb／collision 或对应中文标签");
         }
         return normalized;
     }

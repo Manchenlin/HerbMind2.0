@@ -1,5 +1,7 @@
 package com.herbmind.ingestion;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.herbmind.ingestion.model.ImportDraft;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -22,9 +24,11 @@ import java.util.Optional;
 public class ImportRepository {
 
     private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
 
-    public ImportRepository(JdbcTemplate jdbc) {
+    public ImportRepository(JdbcTemplate jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
     private static final String TASK_COLUMNS =
@@ -362,10 +366,23 @@ public class ImportRepository {
                 id, unitId, formulaId, primary);
     }
 
-    public void insertCollision(String id, String taskId, String displayA, String displayB) {
+    public void insertCollision(String id, String taskId, String displayA, String displayB,
+                                Map<String, Object> payloadA, Map<String, Object> payloadB) {
         jdbc.update("INSERT INTO norm_collision (id, import_task_id, display_a, display_b,"
-                + " unit_a, unit_b, verdict) VALUES (?, ?, ?, ?, NULL, NULL, '未确认')",
-                id, taskId, displayA, displayB);
+                + " unit_a, unit_b, verdict, payload_a, payload_b)"
+                + " VALUES (?, ?, ?, ?, NULL, NULL, '未确认', ?::jsonb, ?::jsonb)",
+                id, taskId, displayA, displayB, toJson(payloadA), toJson(payloadB));
+    }
+
+    private String toJson(Map<String, Object> payload) {
+        if (payload == null || payload.isEmpty()) {
+            return null;
+        }
+        try {
+            return json.writeValueAsString(payload);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("碰撞载荷序列化失败", e);
+        }
     }
 
     /** 整批重试前清半成品：先删引用方，再删被引用方，避免外键挡路。冲突由 M-11 的 ConflictWriter 清理。 */
@@ -409,5 +426,43 @@ public class ImportRepository {
     public List<String> formulaNorms(String bookId) {
         return jdbc.queryForList("SELECT norm_name FROM formula WHERE book_id = ? ORDER BY name",
                 String.class, bookId);
+    }
+
+    /** 药味在各书里的出现次数与一个出处（FR-811、814）：同一味药在一本书里可能出现在多个方里。 */
+    public record HerbCount(String herbId, String name, String normName, int count,
+                            String exampleFormula, String exampleDosage) {
+    }
+
+    public List<HerbCount> herbCounts(String bookId) {
+        return jdbc.query(
+                "SELECT h.id, h.name, h.norm_name, count(*) AS n, min(f.name) AS example,"
+                        + " min(fh.dosage_text) AS dosage"
+                        + " FROM formula_herb fh JOIN herb h ON h.id = fh.herb_id"
+                        + " JOIN formula f ON f.id = fh.formula_id"
+                        + " WHERE f.book_id = ? GROUP BY h.id, h.name, h.norm_name"
+                        + " ORDER BY n DESC, h.norm_name",
+                (rs, i) -> new HerbCount(rs.getString("id"), rs.getString("name"),
+                        rs.getString("norm_name"), rs.getInt("n"), rs.getString("example"),
+                        rs.getString("dosage")),
+                bookId);
+    }
+
+    /** 公式名 → 公式 id（处置碰撞时按载荷里的方名补 mention，FR-817）。 */
+    public String formulaIdByNorm(String bookId, String normName) {
+        List<String> ids = jdbc.queryForList(
+                "SELECT id FROM formula WHERE book_id = ? AND norm_name = ? LIMIT 1",
+                String.class, bookId, normName);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    /** 任务所用的词表修订号（FR-815）。 */
+    public void recordVocabRevision(String taskId, int revision) {
+        jdbc.update("UPDATE import_task SET vocab_revision = ? WHERE id = ?", revision, taskId);
+    }
+
+    public Integer vocabRevision(String taskId) {
+        List<Integer> rows = jdbc.queryForList(
+                "SELECT vocab_revision FROM import_task WHERE id = ?", Integer.class, taskId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 }

@@ -27,6 +27,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -397,6 +399,19 @@ public class ImportService {
         report.put("insertedUnits", repo.countUnits(task.bookId()));
         report.put("natureCounts", repo.natureCounts(task.bookId()));
         report.put("unmatchedFormulas", unmatchedFormulas(task.bookId()));
+        report.put("formulaUnmatchedCount", unmatchedFormulas(task.bookId()).size());
+        // 药味维度口径（FR-814）：报告与校对队列第 4 类用同一份查询，三方对账才对得上。
+        List<ImportRepository.HerbCount> herbCounts = repo.herbCounts(task.bookId());
+        int herbTotal = herbCounts.stream().mapToInt(ImportRepository.HerbCount::count).sum();
+        int herbMatched = herbCounts.stream().filter(h -> vocab.herbRegistered(h.normName()))
+                .mapToInt(ImportRepository.HerbCount::count).sum();
+        report.put("herbMatchRate", herbTotal == 0 ? null
+                : BigDecimal.valueOf(herbMatched * 100.0 / herbTotal).setScale(1, RoundingMode.HALF_UP));
+        report.put("herbUnmatchedCount", herbCounts.stream()
+                .filter(h -> !vocab.herbRegistered(h.normName()) && !vocab.isStopped(h.normName()))
+                .toList().size());
+        report.put("vocabRevision", repo.vocabRevision(taskId));
+        report.put("currentVocabRevision", vocab.currentRevision());
         String structureWarning = structureWarning(task.bookId());
         report.put("structureWarning", structureWarning);
         report.put("gates", gates(task, structureWarning));
@@ -518,12 +533,36 @@ public class ImportService {
         }
 
         for (CollisionGroup group : draft.collisions) {
+            // 挂起单元的载荷一并落库（FR-817）：底本临时文件导入成功后即删，没有载荷就只能改状态、无法补写入库。
             repo.insertCollision(UUID.randomUUID().toString(), taskId,
-                    group.displayA().displayText, group.displayB().displayText);
+                    group.displayA().displayText, group.displayB().displayText,
+                    payloadOf(group.displayA(), chapterIds), payloadOf(group.displayB(), chapterIds));
         }
 
         repo.finishTask(taskId, draft, tableCount);
+        // 记下本次用的词表修订号（FR-815）：任务 → 修订号 → 词表条目，一条链可反查。
+        repo.recordVocabRevision(taskId, vocab.currentRevision());
         repo.updateBookStatus(bookId, "已入库");
+    }
+
+    /** 碰撞挂起单元的完整载荷：处置时按它把单元原样插回 {@code content_unit}（FR-817）。 */
+    private Map<String, Object> payloadOf(UnitDraft unit, Map<ChapterNode, String> chapterIds) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("chapterId", chapterIds.get(unit.chapter));
+        payload.put("seq", unit.seq);
+        payload.put("displayText", unit.displayText);
+        payload.put("normText", unit.normText);
+        payload.put("normVersion", norm.version());
+        payload.put("nature", unit.nature);
+        payload.put("clauseNo", unit.clauseNo);
+        payload.put("quotedFromBook", unit.quotedFromBook);
+        payload.put("quotedFromChapter", unit.quotedFromChapter);
+        payload.put("quotedFromClause", unit.quotedFromClause);
+        payload.put("criteriaComplete", unit.criteriaComplete);
+        payload.put("criteriaMissingNote", unit.criteriaMissingNote);
+        payload.put("formulaNorms", unit.formulaNorms);
+        payload.put("primaryNorm", unit.primaryNorm);
+        return payload;
     }
 
     private void saveChapter(ChapterNode node, String parentId, String bookId, Map<ChapterNode, String> ids) {
