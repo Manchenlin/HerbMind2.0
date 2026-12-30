@@ -6,7 +6,8 @@
 #   bash scripts/init-data.sh <快照文件> --reset    # 先清空库再导入（推荐用于重来）
 #
 # 前置：中间件已起（docker compose -f docker/docker-compose.infra.yml up -d）
-#       —— 首次启动会自动建好 41 张表（database/pg/00→04）
+#       —— 容器只建空库；表结构由 backend3_0 启动时 Flyway 迁移 database/migration 创建
+#       —— 旧库 41 表 DDL（database/pg）已删除，本脚本只负责导入快照数据
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

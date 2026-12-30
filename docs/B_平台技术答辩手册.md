@@ -143,7 +143,7 @@ herbmind-gateway :8080  ← Spring Cloud Gateway
 - **`content_unit` 是唯一检索入口**：所有正文（方剂正文、医案、理论、表格）都落在一张表，`unit_type` 区分，`embedding vector(1024)`，`search_tsv` 是 `GENERATED ALWAYS ... STORED` 生成列（**禁止 ORM 映射**，否则写入报错）。
 - **`book_node` 是唯一目录表**：自引用树（chapter/section/category/unit），一本书的目录结构不建第二张表——这是"语料可插拔"的基础。
 - **Neo4j 只存两跳以内需要的关系**：`(:Formula)-[:COMPOSED_OF {dose,unit,role}]->(:Herb)`。Jaccard 相似度**不在图里算**，用 PG 数据在服务端算，避免图库承担统计职责。
-- **没有 Flyway**：建表靠 PG 容器 `initdb` 按序执行 `database/pg/00→04`，全部写成幂等（`IF NOT EXISTS`），换机器 `docker compose up` 就建好。
+- **建表方式按代际分开**：旧平台（`backend/`）没有 Flyway，靠 PG 容器 `initdb` 执行 `database/pg/00→04`；**该 DDL 已删除**。当前主线 `backend3_0` 用 **Flyway**，迁移脚本在 `database/migration/`（V1→V5，31 张表），容器只建空库，后端启动时自动建表。
 - 中文分词**诚实说明**：`pg_jieba` 是"有则装、无则用 `COPY OF simple` 兜底"，配置名固定 `jiebacfg`；镜像默认不含 pg_jieba，所以现在分词效果有限，靠 2-gram 词项腿补。
 
 ### 4.6 工程化

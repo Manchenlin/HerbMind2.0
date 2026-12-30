@@ -17,7 +17,7 @@ cd HerbMind2.0
 
 ```bash
 # 1) 起中间件（PostgreSQL / Neo4j / Redis / Nacos）
-#    首次启动会自动建好 41 张表（database/pg/00→04）
+#    容器只建空库 herbmind_dev；表结构由 backend3_0 的 Flyway 迁移 database/migration 建（31 张）
 docker compose -f docker/docker-compose.infra.yml up -d
 
 # 2) 导入数据
@@ -37,19 +37,21 @@ bash scripts/init-data.sh /c/Users/你/Desktop/herbmind_data.sql
 
 > **数据不重复消耗**：598 条向量已随快照分发，**任何人都不需要重新调用 Embedding API**。
 
-## 数据库（已建成 · 41 表 / 73 索引）
+## 数据库（新库 31 表 · Flyway 管理）
 
-建库脚本 `database/pg/`（initdb 自动按序执行，全部幂等）：
+表结构的**唯一来源**是 `database/migration/`（Flyway，后端启动时自动按序执行，已有库只补未执行版本）：
 
 | 文件 | 内容 |
 |---|---|
-| `00-extensions.sql` | `vector` / `pg_trgm` /（`pg_jieba` 可选，缺失则兜底 `jiebacfg`） |
-| `01-schema.sql` | 语料骨架（book / book_node）+ 内容域 + 最小三域表 |
-| `02-relation.sql` | 通用关系表 `relation`（跨域兜底，06 §7） |
-| `03-domains.sql` | 用户域 / 练习学习域 / 图谱规则域 / Agent 域 / 治理域 + 专属关系表 |
-| `04-indexes.sql` | **HNSW 向量索引** + GIN 全文 + trgm 模糊索引 |
+| `V1__init_schema.sql` | 30 张业务表 + 37 个索引（书目/导入/内容/实体/练习/用户/治理） |
+| `V2__allow_pending_nature.sql` | 允许性质"待定" |
+| `V3__sampling_task.sql` | 抽样任务表 |
+| `V4__book_application_applicant.sql` | 申请人与申请时间 |
+| `V5__import_table_count.sql` | 导入表数统计列 |
 
-数据（2026-11-11 实核，见 `scripts/smoke.py` 基线）：`formula=245`、`case_record=290`、`classic_quote=568`、`content_unit=598`（全含 1024 维向量）、`formula_herb=1315`、`relation=155`。
+> 旧平台（原 `database/pg/00→04`，41 张表）的 DDL **已删除**，不再作为建表依据；如需查历史设计见 `thinkForProject/docs/06`。旧库数据只作对照快照，不迁入新库。
+
+数据（2026-11-11 实核，旧库快照口径，见 `scripts/smoke.py` 基线）：`formula=245`、`case_record=290`、`classic_quote=568`、`content_unit=598`（全含 1024 维向量）、`formula_herb=1315`、`relation=155`。
 Neo4j：`Formula=245`、`Herb=376`、`COMPOSED_OF=1288`。
 
 ## 目录结构
@@ -70,8 +72,8 @@ HerbMind/
 ├── agent/              Python 3.11 + FastAPI :8091（域3 智能域：RAG + 工具调用 + SSE）
 ├── frontend/           Vue 3 + TS strict + Vite（38 个页面 / 37 条路由，无 UI 库、无图表库）
 ├── database/
-│   ├── pg/             DDL 00→04（initdb 自动执行，全部幂等）
-│   └── etl/            迁移 / 补录 / 向量 / 建图脚本（Python）
+│   ├── migration/      Flyway 迁移 V1→V5（新库建表唯一来源，31 张表）
+│   └── etl/            迁移 / 补录 / 向量 / 建图脚本（Python，旧平台历史工具）
 ├── docker/             docker-compose.infra.yml（只起中间件，业务服务跑 IDE / 命令行）
 ├── test/               前端纯函数单测（vitest，32 例，测 graphLayout 与图谱错误分诊）
 └── scripts/            run-dev 起后端 / smoke.py 数据冒烟 / init-data.sh 导快照 / verify-a 域1验收
@@ -124,9 +126,8 @@ Nacos 容器已在 `docker/docker-compose.infra.yml` 里起好（8848/9848），
 
 ## 关于 pg_jieba（中文分词）
 
-默认镜像 `pgvector/pgvector:pg17` **不含** pg_jieba。初始化脚本已做兜底：若未装 pg_jieba，
-会自动创建一个名为 `jiebacfg` 的文本检索配置（`COPY = simple`），保证建表与查询**不报错**，
-但中文分词效果有限。装好 pg_jieba 后，删掉兜底配置重建即可（见 `database/pg/00-extensions.sql` 注释）。
+默认镜像 `pgvector/pgvector:pg17` **不含** pg_jieba。新库不再有建库脚本兜底，检索用的是应用层归一与 GIN 索引，
+不依赖 PG 分词扩展；如需在库里做中文全文检索，自行安装 pg_jieba 并建索引即可（可选，非启动必需）。
 
 ## 本机踩坑速查（troubleshooting）
 

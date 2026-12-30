@@ -11,15 +11,15 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: herbmind
+      # 只建空库；表结构由 backend3_0 的 Flyway 迁移（database/migration，V1→V5）在启动时创建
+      POSTGRES_DB: herbmind_dev
       TZ: Asia/Shanghai
     ports:
       - "5432:5432"
     volumes:
-      - ../database/pg:/docker-entrypoint-initdb.d:ro   # 00~04 全套（41 表，含 pgvector / pg_trgm），注意不是 migration 的 30 表版
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d herbmind"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d herbmind_dev"]
       interval: 5s
       timeout: 3s
       retries: 20

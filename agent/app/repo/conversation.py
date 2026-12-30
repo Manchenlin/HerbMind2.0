@@ -1,6 +1,6 @@
 """会话 / 消息 / 工具轨迹的落库与读取（`agent_*` 三张表）。
 
-表结构（`database/pg/03-domains.sql` §E，已建但本轮之前全空）：
+表结构（旧库 `agent_*` 三张表，定义见 `thinkForProject/docs/06` 历史设计；`database/pg` 的 DDL 已删除）：
 
     agent_conversation(id TEXT PK, user_id TEXT → app_user(id), title TEXT, created_at TIMESTAMPTZ)
     agent_message(id TEXT PK, conversation_id TEXT → agent_conversation(id), role, content, created_at)

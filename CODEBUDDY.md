@@ -10,7 +10,7 @@
 
 - 三个域的代码、文档、数据脚本各归其负责人。**只在自己的模块里改代码**，未明确指派时不要碰别人的东西。
 - 看到别人的代码有问题：写清"现象 / 证据 / 影响"交给负责人，**不要顺手修掉**。
-- 跨域改动（公共契约、`herbmind-common`、网关路由、`database/pg` 的 DDL）先与受影响方确认，再动手。
+- 跨域改动（公共契约、`herbmind-common`、网关路由、`database/migration` 的迁移）先与受影响方确认，再动手。
 - 分工与接口口径以 `project_plan/15_团队分工与接口协作.md`、`project_plan/09_API契约清单.md` 为准；若与 `project_plan/00_README_总览.md` 的设计红线冲突，以红线为最高优先。
 
 ## 二、分支纪律：先建分支，再动代码
@@ -36,8 +36,8 @@
 - **路由分层**：`/api/biz/**` 只给 BFF；`/api/agent/**` 只给 Agent；各 svc 只暴露 `/internal/**`，不进网关。
 - **响应外壳**：`R<T> = {code, msg, data}`（`code=0` 为成功），分页 `PageResult<T> = {list,total,page,size}`。错误响应也必须套 `R`，不允许裸 `{"detail": ...}`。
 - **命名**：JSON 用 camelCase，数据库列用 snake_case；时间 `TIMESTAMPTZ` ↔ `OffsetDateTime`（**禁用 `LocalDateTime`**）；ID 一律用字符串。
-- `content_unit.search_tsv` 是 `GENERATED ALWAYS ... STORED` 生成列，**禁止被 ORM 映射**，否则写入报错。
-- **建表只改 `database/pg/00→04`**（容器首次启动按序自动执行、全部幂等）；不要手改运行中的库结构。
+- `content_unit.norm_text` 是归一文本的物化列（供 GIN 索引），写入时由 `NormService` 生成，**不要在前端或 SQL 里手工拼归一文本**。
+- **建表只改 `database/migration/`**（Flyway，新版本号递增，已有库只补未执行版本）；不要手改运行中的库结构。旧的 `database/pg/00→04` 已删除，不得再引用。
 - 数据快照（`*.sql` / `*.sql.gz`）、`target/`、`node_modules/`、`logs/`、`.env` 一律不入库。
 - **向量空间是锁死的**（1024 维、`BAAI/bge-m3`）：换 embedding 模型等于把所有向量重算一遍，不是可调配置项。
 
