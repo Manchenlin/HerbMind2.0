@@ -872,6 +872,27 @@ h4 {
   color: var(--text-3);
 }
 
+/* 勾选确认（如「我已人工核验」，FR-834）：一行内的复选框 + 说明 */
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 4px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.check input {
+  margin-top: 2px;
+  accent-color: var(--accent, #007aff);
+}
+
+.check.off {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
 .input,
 .select,
 .textarea {
