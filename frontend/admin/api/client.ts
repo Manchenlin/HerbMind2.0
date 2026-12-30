@@ -211,6 +211,7 @@ export const http = {
   post: <T>(path: string, body?: unknown, timeoutMs?: number) =>
     request<T>(path, { method: 'POST', body, timeoutMs }),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: 'PATCH', body }),
+  del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
   upload: <T>(path: string, form: FormData, timeoutMs = 180_000) =>
     request<T>(path, { method: 'POST', body: form, timeoutMs })
 }

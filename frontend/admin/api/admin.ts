@@ -210,6 +210,30 @@ export function createBook(body: { name: string; author: string; dynasty?: strin
   return http.post<AdminBook>('/admin/books', body)
 }
 
+/* ─────────────── 3.2.4b 删除书目（v1.9，FR-820） ─────────────── */
+
+export interface BookDeletionResult {
+  bookId: string
+  bookName: string
+  /** 本次各表删除行数，用于提示"删掉了什么" */
+  deleted: {
+    units: number
+    formulas: number
+    tasks: number
+    favorites: number
+    notes: number
+  }
+}
+
+/**
+ * 删除书目及其全部内容：书、章节、单元、方剂与组成、生成过的题目、导入任务，
+ * 以及他人收藏／笔记里指向这些对象的行一并清掉；词表与审计保留。
+ * 有未收尾的导入任务时返回 3005。
+ */
+export function deleteBook(bookId: string) {
+  return http.del<BookDeletionResult>(`/admin/books/${bookId}`)
+}
+
 /* ────────────────────────── 3.3 导入链 ────────────────────────── */
 
 export type TaskStatus =

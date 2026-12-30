@@ -9,6 +9,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -107,5 +108,15 @@ public class AdminBookApplicationController {
             @RequestBody(required = false) BookCatalogService.CreateBookRequest request,
             @AuthenticationPrincipal AuthPrincipal principal) {
         return ApiResponse.ok(service.createBook(request, principal));
+    }
+
+    /**
+     * 删除书目及其全部内容（FR-820）：书、章节、单元、方剂与组成、任务、指向这些对象的收藏与笔记一并清掉；
+     * 词表与审计保留。有未收尾的导入任务时拒绝（3005）。
+     */
+    @DeleteMapping("/books/{id}")
+    public ApiResponse<Map<String, Object>> deleteBook(@PathVariable String id,
+                                                       @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(service.deleteBook(id, principal));
     }
 }

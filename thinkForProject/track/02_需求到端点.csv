@@ -90,3 +90,4 @@ FR-814,api,GET /api/admin/import-tasks/{id}/report,报告补药味匹配率/未�
 FR-815,api,GET /api/admin/import-tasks/{id}/report;GET /api/admin/audit-logs,任务记所用修订号，审计可反查（v1.8 补）
 FR-816,rule,,种子与在线确认写同一份 vocab_item，靠 source 列区分（v1.8 补）
 FR-817,api,POST /api/admin/import-tasks/{id}/collisions/{collisionId}/resolve;GET /api/admin/import-tasks/{id}/review-items?type=&page=,三处置＋挂起队列（v1.8 补）
+FR-820,api,DELETE /api/admin/books/{id};GET /api/admin/books?status=,删书与内容、清理收藏与笔记；词表与审计保留（v1.9 补，D-101）
