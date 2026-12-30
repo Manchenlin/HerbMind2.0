@@ -11,7 +11,7 @@
 
     <div v-if="loading" class="state">正在取书…</div>
     <div v-else-if="error" class="state">
-      {{ error }}<br /><span class="hint">请确认后端与数据库已启动</span>
+      {{ error }}<br /><span v-if="errorHint" class="hint">{{ errorHint }}</span>
     </div>
 
     <section v-else class="row" aria-label="书目">
@@ -114,11 +114,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { books as listBooks, type Book } from '@/api/v3/app'
+import { ApiError } from '@/api/v3/client'
 
 const router = useRouter()
 const books = ref<Book[]>([])
 const loading = ref(true)
 const error = ref('')
+const errorHint = ref('')
 
 const opening = ref<Book | null>(null)
 const openingId = ref('')
@@ -133,10 +135,19 @@ function metaOf(b: Book | null) {
 async function load() {
   loading.value = true
   error.value = ''
+  errorHint.value = ''
   try {
     books.value = (await listBooks()) ?? []
   } catch (e) {
+    const code = e instanceof ApiError ? e.code : 0
     error.value = e instanceof Error ? e.message : '书库加载失败'
+    // 按错误码给对应的下一步，别把鉴权失败说成"数据库没启动"
+    errorHint.value =
+      code === 2001
+        ? '登录已失效，请重新登录'
+        : code === 5002
+          ? '连不上服务，请确认后端已启动'
+          : '请稍后重试；若持续失败，请查看后端日志'
   } finally {
     loading.value = false
   }

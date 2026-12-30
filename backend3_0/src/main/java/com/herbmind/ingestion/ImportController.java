@@ -127,8 +127,18 @@ public class ImportController {
         return ApiResponse.ok(reviewService.reviewItems(id, type, page, size));
     }
 
-    @PostMapping("/{id}/sampling")
-    public ApiResponse<Map<String, Object>> createSampling(
+    /** 碰撞处置（FR-817）：确认合并／保留两条／判为噪声，处置后挂起单元补写入库或明确不入库。 */
+    @PostMapping("/{id}/collisions/{collisionId}/resolve")
+    public ApiResponse<Map<String, Object>> resolveCollision(
+            @PathVariable String id,
+            @PathVariable String collisionId,
+            @RequestBody ReviewService.CollisionResolution request,
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(reviewService.resolveCollision(id, collisionId, request,
+                principal == null ? null : principal.userId()));
+    }
+
+    @PostMapping("/{id}/sampling")    public ApiResponse<Map<String, Object>> createSampling(
             @PathVariable String id,
             @RequestBody(required = false) ReviewService.SamplingRequest request,
             @AuthenticationPrincipal AuthPrincipal principal) {

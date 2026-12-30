@@ -66,6 +66,14 @@
                     去导入
                   </button>
                   <button class="btn sm ghost" type="button" @click="copyId(b.bookId)">复制 ID</button>
+                  <button
+                    v-if="b.status === '已入库'"
+                    class="btn sm danger"
+                    type="button"
+                    @click="openDelete(b)"
+                  >
+                    删除
+                  </button>
                 </div>
               </td>
             </tr>
@@ -79,15 +87,54 @@
       <div>
         换底本必须<b>新建一本待导入的书</b>：同一本书已有单元或已有导入任务时，
         <code>POST /import-tasks</code> 会返回 <code>3005</code>。这是后端的状态约束，不是前端限制。
+        真要下架，用「已入库」行的<b>删除</b>：内容与任务一起清掉，词表与审计保留。
       </div>
     </div>
+
+    <!-- 删除书目：3 秒倒计时防误点；取消在右（红），删除在左（灰） -->
+    <Modal v-if="deleteTarget" title="删除书目" width="560px" @close="closeDelete">
+      <div class="note err">
+        <span class="i">!</span>
+        <div>
+          将<b>永久删除</b>《{{ deleteTarget.name }}》的全部内容：章节、原文单元、方剂与组成、
+          生成过的题目、导入任务，以及用户收藏与笔记里指向这些内容的记录。删除后无法恢复。
+          词表与审计日志保留。
+        </div>
+      </div>
+      <dl class="kv">
+        <dt>书名</dt>
+        <dd>{{ deleteTarget.name }}</dd>
+        <dt>作者 / 朝代</dt>
+        <dd>{{ deleteTarget.author || '—' }}{{ deleteTarget.dynasty ? ` · ${deleteTarget.dynasty}` : '' }}</dd>
+        <dt>版本</dt>
+        <dd>{{ deleteTarget.edition || '—' }}</dd>
+        <dt>bookId</dt>
+        <dd class="mono small">{{ deleteTarget.bookId }}</dd>
+      </dl>
+      <div v-if="deleteError" class="note err">
+        <span class="i">!</span>
+        <div>{{ deleteError }}</div>
+      </div>
+      <template #footer>
+        <button
+          class="btn"
+          type="button"
+          :disabled="deleteCountdown > 0 || deleting"
+          @click="doDelete"
+        >
+          {{ deleting ? '删除中…' : deleteCountdown > 0 ? `删除（${deleteCountdown}s）` : '删除' }}
+        </button>
+        <button class="btn danger" type="button" @click="closeDelete">取消</button>
+      </template>
+    </Modal>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import StateBlock from '../components/StateBlock.vue'
-import { listBooks, type AdminBook, type BookStatus } from '../api/admin'
+import Modal from '../components/Modal.vue'
+import { deleteBook, listBooks, type AdminBook, type BookStatus } from '../api/admin'
 import { ApiError } from '../api/client'
 import { fmtTime, toneOf } from '../lib/format'
 import { importTargetBookId } from '../lib/nav'
@@ -141,6 +188,63 @@ async function copyId(id: string) {
     toast(id)
   }
 }
+
+/* ---------- 删除书目（FR-820）：3 秒倒计时，防手滑 ---------- */
+const DELETE_COUNTDOWN = 3
+const deleteTarget = ref<AdminBook | null>(null)
+const deleteCountdown = ref(0)
+const deleting = ref(false)
+const deleteError = ref('')
+let countdownTimer: number | undefined
+
+function openDelete(book: AdminBook) {
+  deleteTarget.value = book
+  deleteError.value = ''
+  deleting.value = false
+  deleteCountdown.value = DELETE_COUNTDOWN
+  window.clearInterval(countdownTimer)
+  countdownTimer = window.setInterval(() => {
+    deleteCountdown.value -= 1
+    if (deleteCountdown.value <= 0) {
+      window.clearInterval(countdownTimer)
+      countdownTimer = undefined
+      deleteCountdown.value = 0
+    }
+  }, 1000)
+}
+
+function closeDelete() {
+  window.clearInterval(countdownTimer)
+  countdownTimer = undefined
+  deleteTarget.value = null
+  deleteCountdown.value = 0
+  deleteError.value = ''
+}
+
+async function doDelete() {
+  const target = deleteTarget.value
+  if (!target || deleteCountdown.value > 0 || deleting.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    const res = await deleteBook(target.bookId)
+    const d = res.deleted
+    toastOk(
+      `已删除《${res.bookName}》：${d.units} 条单元、${d.formulas} 个方剂、${d.tasks} 个任务，` +
+        `清理收藏 ${d.favorites} 条、笔记 ${d.notes} 条`
+    )
+    closeDelete()
+    void load()
+  } catch (e) {
+    const err = e as ApiError
+    // 3005＝状态不允许（这本书还有未收尾的导入任务）
+    deleteError.value = err.code === 3005 ? `当前不允许删除：${err.message}` : err.message
+  } finally {
+    deleting.value = false
+  }
+}
+
+onBeforeUnmount(() => window.clearInterval(countdownTimer))
 
 onMounted(load)
 </script>

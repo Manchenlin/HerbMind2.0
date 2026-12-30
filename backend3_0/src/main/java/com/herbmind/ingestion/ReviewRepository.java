@@ -156,6 +156,36 @@ public class ReviewRepository {
                 taskId, limit, offset);
     }
 
+    /** 碰撞详情（FR-817）：带两侧挂起单元的载荷，处置时按载荷补写入库。 */
+    public record CollisionDetail(String id, String taskId, String displayA, String displayB,
+                                  String payloadA, String payloadB, String verdict) {
+    }
+
+    public Optional<CollisionDetail> findCollision(String taskId, String collisionId) {
+        List<CollisionDetail> rows = jdbc.query(
+                "SELECT id, import_task_id, display_a, display_b, payload_a::text AS payload_a,"
+                        + " payload_b::text AS payload_b, verdict FROM norm_collision"
+                        + " WHERE id = ? AND import_task_id = ?",
+                (rs, i) -> new CollisionDetail(rs.getString("id"), rs.getString("import_task_id"),
+                        rs.getString("display_a"), rs.getString("display_b"),
+                        rs.getString("payload_a"), rs.getString("payload_b"), rs.getString("verdict")),
+                collisionId, taskId);
+        return rows.stream().findFirst();
+    }
+
+    /**
+     * 置判定结果并记处置人。条件更新带 {@code verdict = '未确认'}：同一条碰撞不会被处置两次。
+     *
+     * @return 1 表示本次处置生效；0 表示已被别的请求抢先处置
+     */
+    public int resolveCollision(String collisionId, String verdict, String note, String actorId,
+                                String unitA, String unitB) {
+        return jdbc.update("UPDATE norm_collision SET verdict = ?, note = ?, resolved_by = ?,"
+                        + " resolved_at = now(), unit_a = ?, unit_b = ?"
+                        + " WHERE id = ? AND verdict = '未确认'",
+                verdict, note, actorId, unitA, unitB, collisionId);
+    }
+
     public int countUnits(String bookId) {
         Integer n = jdbc.queryForObject("SELECT count(*) FROM content_unit WHERE book_id = ?",
                 Integer.class, bookId);

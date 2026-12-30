@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 6a0df7f71a2f98d0 -->
+<!-- SOURCE_HASH: 5b89eeeaf5320115 -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 58 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 64 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -27,6 +27,8 @@
 | FR-607 | 无自动合并逻辑，代码审查项 | 见 `docs/03` §5 |
 | FR-704 | 数据表不含患者信息字段，建模约束 | 见 `docs/03` §5 |
 | FR-801 | 全部 /api/admin/** 前缀统一角色拦截 | 见 `docs/03` §5 |
+| FR-809 | 药味三层识别是识别规则（精确/别名/剥离炮制前缀），无独立端点；由导入链保证（v1.8 补，D-100） | 见 `docs/03` §5 |
+| FR-816 | 种子与在线确认写同一份 vocab_item，靠 source 列区分（v1.8 补） | 见 `docs/03` §5 |
 
 全局约束由代码审查或横切测试保证，不挂在单个端点上。`FR-801`（`/api/admin/**` 统一角色拦截）
 虽也是全局约束，但作用于整棵前缀树，验收用越权用例矩阵覆盖。
@@ -158,7 +160,7 @@
 
 审计查询（操作人、对象、动作、时间区间）
 
-- **覆盖需求**：`FR-120`、`FR-806`、`FR-903`
+- **覆盖需求**：`FR-120`、`FR-806`、`FR-903`、`FR-815`
 
 <!-- HAND:BEGIN GET /api/admin/audit-logs -->
 #### 请求
@@ -391,9 +393,27 @@
 
 书目列表
 
-- **覆盖需求**：`FR-104`
+- **覆盖需求**：`FR-104`、`FR-820`
 
 <!-- HAND:BEGIN GET /api/admin/books?status= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `DELETE /api/admin/books/{id}`
+
+删除书目及其内容：章节、原文单元、方剂与组成、生成过的题目、导入任务，以及指向这些对象的收藏与笔记一并清掉；词表与审计保留；有未收尾任务返 `3005`（v0.51，`FR-820`）
+
+- **覆盖需求**：`FR-820`
+
+<!-- HAND:BEGIN DELETE /api/admin/books/{id} -->
 #### 请求
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -411,7 +431,7 @@
 
 `multipart`：底本文件 + `bookId`；校验并落盘后立即返回 `status=排队`（v0.46，D-096）。`applicationId` 可选，填了只用于与申请原文对照，`source` 仍为手工上传（v0.47）
 
-- **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-803`
+- **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-803`、`FR-810`
 
 <!-- HAND:BEGIN POST /api/admin/import-tasks -->
 #### 请求
@@ -548,7 +568,7 @@
 
 导入报告（FR-118 的各项计数与门禁结论），含底本来源与 `sameAsApplication`（v0.47）
 
-- **覆盖需求**：`FR-112`、`FR-113`、`FR-114`、`FR-117`、`FR-118`、`FR-122`
+- **覆盖需求**：`FR-112`、`FR-113`、`FR-114`、`FR-117`、`FR-118`、`FR-122`、`FR-810`、`FR-814`、`FR-815`
 
 <!-- HAND:BEGIN GET /api/admin/import-tasks/{id}/report -->
 #### 请求
@@ -582,11 +602,29 @@
 
 ### `GET /api/admin/import-tasks/{id}/review-items?type=&page=`
 
-待校对项（性质未确认、实体未匹配、碰撞挂起）
+待校对项（性质未确认、实体未匹配、药味未匹配、碰撞挂起，v0.50 起四类）
 
-- **覆盖需求**：`FR-116`、`FR-119`、`FR-804`
+- **覆盖需求**：`FR-116`、`FR-119`、`FR-804`、`FR-811`、`FR-817`
 
 <!-- HAND:BEGIN GET /api/admin/import-tasks/{id}/review-items?type=&page= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `POST /api/admin/import-tasks/{id}/collisions/{collisionId}/resolve`
+
+碰撞处置：确认合并／保留两条／判为噪声，处置后挂起单元按载荷补写入库（v0.50，`FR-817`）
+
+- **覆盖需求**：`FR-817`
+
+<!-- HAND:BEGIN POST /api/admin/import-tasks/{id}/collisions/{collisionId}/resolve -->
 #### 请求
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -641,6 +679,78 @@
 - **覆盖需求**：`FR-115`、`FR-116`、`FR-119`、`FR-120`、`FR-804`
 
 <!-- HAND:BEGIN PATCH /api/admin/units/{id} -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `GET /api/admin/vocab-items?kind=&status=&page=&size=`
+
+词表条目列表（含别名与停用），随列表返回当前 `vocabRevision`（v0.50，`FR-812`）
+
+- **覆盖需求**：`FR-812`
+
+<!-- HAND:BEGIN GET /api/admin/vocab-items?kind=&status=&page=&size= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `POST /api/admin/vocab-items/confirm`
+
+确认新实体：`{type,name,normName?,aliases[]}`，同一归一值唯一（`BR-W1`），重复返 3004
+
+- **覆盖需求**：`FR-812`
+
+<!-- HAND:BEGIN POST /api/admin/vocab-items/confirm -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `POST /api/admin/vocab-aliases`
+
+登记别名：`{type,alias,canonical}`，只建立指向、不新增实体（`BR-W2`）
+
+- **覆盖需求**：`FR-812`
+
+<!-- HAND:BEGIN POST /api/admin/vocab-aliases -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `POST /api/admin/vocab-items/reject`
+
+标为噪声：`{type,name,reason?}`，写停用，种子合并不复活（v0.50）
+
+- **覆盖需求**：`FR-812`
+
+<!-- HAND:BEGIN POST /api/admin/vocab-items/reject -->
 #### 请求
 
 | 字段 | 类型 | 必填 | 说明 |

@@ -40,6 +40,35 @@ export function currentUser(): { account?: string; role?: string } | null {
   }
 }
 
+/**
+ * 令牌是否已过期（只判 JWT 的 exp）：能解出 exp 就按它判，
+ * 解不出（非 JWT 或格式不符）一律按未过期处理，交给服务端判定，避免误踢。
+ */
+export function isTokenExpired(token = getToken()): boolean {
+  const payload = token.split('.')[1]
+  if (!payload) return false
+  try {
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')
+    const json = JSON.parse(new TextDecoder().decode(decodeBase64(padded)))
+    return typeof json.exp === 'number' && json.exp * 1000 <= Date.now()
+  } catch {
+    return false
+  }
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value)
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0))
+}
+
+/** 会话失效后回登录页，并带上当前地址，登录成功后可原地返回 */
+function redirectToLogin() {
+  if (typeof location === 'undefined') return
+  if (location.pathname.startsWith('/login')) return
+  location.assign(`/login?redirect=${encodeURIComponent(location.pathname + location.search)}`)
+}
+
 type Envelope<T> = { code: number; msg: string; data: T }
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -67,6 +96,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
   if (body.code === 2001) {
     clearSession()
+    // 只清 token 不跳转的话，页面会停在原地显示"0 条 + 未登录"，要刷新一次才回登录页
+    redirectToLogin()
     throw new ApiError(2001, body.msg || '登录已过期，请重新登录')
   }
   if (body.code !== 0) {

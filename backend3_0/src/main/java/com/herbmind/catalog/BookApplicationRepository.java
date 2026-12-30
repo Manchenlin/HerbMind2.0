@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -26,6 +27,87 @@ public class BookApplicationRepository {
 
     public BookApplicationRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /** 书头（删书前判存在与状态，FR-820）。 */
+    public Optional<Map<String, Object>> bookHeader(String bookId) {
+        return jdbc.queryForList("SELECT id, name, status FROM book WHERE id = ?", bookId)
+                .stream().findFirst();
+    }
+
+    /** 未收尾的导入任务数：有任务在跑就不许删书，否则删到一半任务还在写。 */
+    public int activeTaskCount(String bookId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM import_task WHERE book_id = ?"
+                + " AND status NOT IN ('已完成', '失败', '已取消')", Integer.class, bookId);
+        return n == null ? 0 : n;
+    }
+
+    /**
+     * 删除一本书及其全部内容（FR-820）。
+     * <p>顺序由外键决定：作答／题目 → 多态引用（收藏、笔记）→ 修正 → 提及 → 医案 → 抽样／碰撞
+     * → 组成／方剂 → 单元 → 章节 → 任务 → 书。词表（{@code vocab_item}／{@code herb}／别名）
+     * 与审计不动：前者跨书共享、用户也感知不到，后者是留痕。
+     *
+     * @return 各表删除行数，供审计与前端提示
+     */
+    public Map<String, Object> deleteBook(String bookId) {
+        Map<String, Object> counts = new java.util.LinkedHashMap<>();
+        counts.put("units", count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId));
+        counts.put("formulas", count("SELECT count(*) FROM formula WHERE book_id = ?", bookId));
+        counts.put("tasks", count("SELECT count(*) FROM import_task WHERE book_id = ?", bookId));
+        counts.put("favorites", count("SELECT count(*) FROM favorite WHERE"
+                + " (object_type = 'content_unit' AND object_id IN"
+                + "   (SELECT id FROM content_unit WHERE book_id = ?))"
+                + " OR (object_type = 'formula' AND object_id IN"
+                + "   (SELECT id FROM formula WHERE book_id = ?))"
+                + " OR (object_type = 'case_record' AND object_id IN"
+                + "   (SELECT cr.id FROM case_record cr JOIN content_unit cu ON cu.id = cr.unit_id"
+                + "    WHERE cu.book_id = ?))", bookId, bookId, bookId));
+        counts.put("notes", count("SELECT count(*) FROM note WHERE"
+                + " (object_type = 'content_unit' AND object_id IN"
+                + "   (SELECT id FROM content_unit WHERE book_id = ?))"
+                + " OR (object_type = 'formula' AND object_id IN"
+                + "   (SELECT id FROM formula WHERE book_id = ?))"
+                + " OR (object_type = 'case_record' AND object_id IN"
+                + "   (SELECT cr.id FROM case_record cr JOIN content_unit cu ON cu.id = cr.unit_id"
+                + "    WHERE cu.book_id = ?))", bookId, bookId, bookId));
+
+        String unitsOf = "SELECT cu.id FROM content_unit cu WHERE cu.book_id = ?";
+        String formulasOf = "SELECT f.id FROM formula f WHERE f.book_id = ?";
+        String casesOf = "SELECT cr.id FROM case_record cr JOIN content_unit cu ON cu.id = cr.unit_id"
+                + " WHERE cu.book_id = ?";
+        String tasksOf = "SELECT t.id FROM import_task t WHERE t.book_id = ?";
+
+        jdbc.update("DELETE FROM attempt WHERE question_id IN (SELECT qu.question_id FROM question_unit qu"
+                + " JOIN content_unit cu ON cu.id = qu.unit_id WHERE cu.book_id = ?)", bookId);
+        jdbc.update("DELETE FROM question WHERE id IN (SELECT qu.question_id FROM question_unit qu"
+                + " JOIN content_unit cu ON cu.id = qu.unit_id WHERE cu.book_id = ?)", bookId);
+        jdbc.update("DELETE FROM favorite WHERE (object_type = 'content_unit' AND object_id IN ("
+                + unitsOf + ")) OR (object_type = 'formula' AND object_id IN (" + formulasOf + "))"
+                + " OR (object_type = 'case_record' AND object_id IN (" + casesOf + "))",
+                bookId, bookId, bookId);
+        jdbc.update("DELETE FROM note WHERE (object_type = 'content_unit' AND object_id IN ("
+                + unitsOf + ")) OR (object_type = 'formula' AND object_id IN (" + formulasOf + "))"
+                + " OR (object_type = 'case_record' AND object_id IN (" + casesOf + "))",
+                bookId, bookId, bookId);
+        jdbc.update("DELETE FROM correction WHERE unit_id IN (" + unitsOf + ")", bookId);
+        jdbc.update("DELETE FROM mention WHERE unit_id IN (" + unitsOf + ")", bookId);
+        jdbc.update("DELETE FROM case_formula WHERE case_id IN (" + casesOf + ")", bookId);
+        jdbc.update("DELETE FROM case_record WHERE unit_id IN (" + unitsOf + ")", bookId);
+        jdbc.update("DELETE FROM sampling_task WHERE import_task_id IN (" + tasksOf + ")", bookId);
+        jdbc.update("DELETE FROM norm_collision WHERE import_task_id IN (" + tasksOf + ")", bookId);
+        jdbc.update("DELETE FROM formula_herb WHERE formula_id IN (" + formulasOf + ")", bookId);
+        jdbc.update("DELETE FROM formula WHERE book_id = ?", bookId);
+        jdbc.update("DELETE FROM content_unit WHERE book_id = ?", bookId);
+        jdbc.update("DELETE FROM chapter WHERE book_id = ?", bookId);
+        jdbc.update("DELETE FROM import_task WHERE book_id = ?", bookId);
+        jdbc.update("DELETE FROM book WHERE id = ?", bookId);
+        return counts;
+    }
+
+    private int count(String sql, Object... args) {
+        Integer n = jdbc.queryForObject(sql, Integer.class, args);
+        return n == null ? 0 : n;
     }
 
     public record ApplicationRow(String id, String applicantId, String title, String author,

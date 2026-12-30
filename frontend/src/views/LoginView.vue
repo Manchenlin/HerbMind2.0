@@ -65,7 +65,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from '@/utils/toast'
 import { login, register } from '@/api/v3/app'
 
@@ -75,6 +75,18 @@ const password = ref('')
 const nickname = ref('')
 const confirmPassword = ref('')
 const loading = ref(false)
+const route = useRoute()
+
+/**
+ * 登录后回原页：`/login?redirect=/v3/read/xxx` 由会话失效时写入。
+ * 只接受站内绝对路径，挡掉 `//evil.com` 这类开放重定向。
+ */
+function nextPath(): string {
+  const redirect = route.query.redirect
+  return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+    ? redirect
+    : '/'
+}
 const error = ref('')
 const router = useRouter()
 
@@ -111,7 +123,7 @@ async function doAuth(what: string) {
     // 只存 token，前端不解析 JWT（用户上下文由网关解析注入）
     localStorage.setItem('token', res.token)
     toast(`${what}成功，正在进入…`)
-    router.push('/')
+    router.push(nextPath())
   } catch (e: any) {
     // request 拦截器已把 code!=0 转成 Error(msg)，这里直接取
     const msg = e?.message || `${what}失败，请稍后重试`

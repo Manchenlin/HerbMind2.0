@@ -342,8 +342,38 @@ public class BookCatalogService {
         return bookView(row);
     }
 
-    private Map<String, Object> bookView(BookApplicationRepository.BookRow row) {
+    /**
+     * 删除一本书及其全部内容（FR-820）。
+     * <p>口径是"用户感知不到"：书、章节、单元、方剂与组成、生成过的题目、导入任务，以及他人收藏／笔记里
+     * 指向这些对象的行一起清掉；词表（{@code vocab_item}／{@code herb}／别名）与审计保留——前者跨书共享、
+     * 用户在界面上看不到，后者是留痕。
+     * <p>有未收尾的导入任务时拒绝：任务还在写库时删书会删出半成品。
+     */
+    public Map<String, Object> deleteBook(String bookId, AuthPrincipal principal) {
+        requireLogin(principal);
+        Map<String, Object> header = repo.bookHeader(bookId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
+        if (repo.activeTaskCount(bookId) > 0) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "该书还有未收尾的导入任务，请先取消或等它结束");
+        }
+
+        Map<String, Object> deleted = tx.execute(status -> {
+            Map<String, Object> counts = repo.deleteBook(bookId);
+            Map<String, Object> detail = new LinkedHashMap<>(counts);
+            detail.put("bookName", header.get("name"));
+            detail.put("status", header.get("status"));
+            audit.record(principal.userId(), "BOOK_DELETE", "book", bookId, "成功", detail);
+            return counts;
+        });
+
         Map<String, Object> data = new LinkedHashMap<>();
+        data.put("bookId", bookId);
+        data.put("bookName", header.get("name"));
+        data.put("deleted", deleted == null ? Map.of() : deleted);
+        return data;
+    }
+
+    private Map<String, Object> bookView(BookApplicationRepository.BookRow row) {        Map<String, Object> data = new LinkedHashMap<>();
         data.put("bookId", row.id());
         data.put("applicationId", row.applicationId());
         data.put("name", row.name());
