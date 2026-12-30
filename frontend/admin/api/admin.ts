@@ -129,8 +129,24 @@ export function createBook(body: { name: string; author: string; dynasty?: strin
 
 /* ────────────────────────── 3.3 导入链 ────────────────────────── */
 
-export type TaskStatus = '排队' | '解析中' | '切分中' | '标注中' | '质检中' | '已完成' | '失败'
-export type ErrorKind = '质检缺项' | '业务校验' | '系统错误'
+export type TaskStatus =
+  | '排队'
+  | '解析中'
+  | '切分中'
+  | '标注中'
+  | '质检中'
+  | '已完成'
+  | '失败'
+  | '已取消'
+export type ErrorKind =
+  | '质检缺项'
+  | '业务校验'
+  | '系统错误'
+  | '进程中断'
+  | '超时'
+  | '队列已满'
+  | '底本文件已清理'
+  | '书目缺失'
 
 /** 3.3.2 任务详情 */
 export interface ImportTask {
@@ -145,6 +161,12 @@ export interface ImportTask {
   naturePrefillRate: number | null
   vocabMatchRate: number | null
   collisionPendingCount: number
+  /** 当前阶段已处理数 / 总量（FR-852） */
+  progressDone: number
+  progressTotal: number
+  heartbeatAt: string | null
+  cancelRequested: boolean
+  attemptCount: number
   createdAt: string
   startedAt: string | null
   finishedAt: string | null
@@ -160,8 +182,8 @@ export interface CreateTaskResult {
 /**
  * 3.3.1 上传底本并导入（multipart：bookId + file）
  *
- * 同步执行：接口在导入跑完后才返回，真实底本可能数十秒，超时必须 ≥120s。
- * 表单字段名必须是 bookId 与 file；不要手动设 Content-Type。
+ * 已改为异步（FR-851）：接口只做校验与落盘，立即返回"排队"；执行进度用
+ * {@link getImportTask} 轮询任务详情查看。
  */
 export function createImportTask(bookId: string, file: File) {
   const form = new FormData()
@@ -170,8 +192,13 @@ export function createImportTask(bookId: string, file: File) {
   return request<CreateTaskResult>('/admin/import-tasks', {
     method: 'POST',
     body: form,
-    timeoutMs: 180_000
+    timeoutMs: 60_000
   })
+}
+
+/** 3.3.4 取消任务（FR-855）：排队立即取消，执行中返回"取消中"，由执行线程在安全点退出 */
+export function cancelImportTask(taskId: string) {
+  return http.post<{ taskId: string; status: string }>(`/admin/import-tasks/${taskId}/cancel`, {})
 }
 
 /** 3.3.2 任务详情（不含 tableCount） */

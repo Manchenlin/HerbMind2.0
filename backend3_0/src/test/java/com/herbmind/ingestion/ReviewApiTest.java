@@ -349,7 +349,19 @@ class ReviewApiTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertThat(code(result)).isZero();
-        return data(result).path("taskId").asText();
+        String taskId = data(result).path("taskId").asText();
+        // 导入已异步化（FR-851）：后续断言依赖库内数据，必须先等任务进入终态。
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            String status = data(mockMvc.perform(get("/api/admin/import-tasks/{id}", taskId)
+                            .header("Authorization", "Bearer " + adminToken()))
+                    .andExpect(status().isOk()).andReturn()).path("status").asText();
+            if ("已完成".equals(status) || "失败".equals(status) || "已取消".equals(status)) {
+                break;
+            }
+            Thread.sleep(100);
+        }
+        return taskId;
     }
 
     private int code(MvcResult result) throws Exception {

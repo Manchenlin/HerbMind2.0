@@ -59,9 +59,24 @@ public class ImportController {
         data.put("naturePrefillRate", task.naturePrefillRate());
         data.put("vocabMatchRate", task.vocabMatchRate());
         data.put("collisionPendingCount", task.collisionPendingCount());
+        data.put("progressDone", task.progressDone());
+        data.put("progressTotal", task.progressTotal());
+        data.put("heartbeatAt", task.heartbeatAt());
+        data.put("cancelRequested", task.cancelRequested());
+        data.put("attemptCount", task.attemptCount());
         data.put("createdAt", task.createdAt());
         data.put("startedAt", task.startedAt());
         data.put("finishedAt", task.finishedAt());
+        return ApiResponse.ok(data);
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ApiResponse<Map<String, Object>> cancel(@PathVariable String id,
+                                                   @AuthenticationPrincipal AuthPrincipal principal) {
+        String status = service.cancel(id, principal == null ? null : principal.userId());
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("taskId", id);
+        data.put("status", status);
         return ApiResponse.ok(data);
     }
 

@@ -23,7 +23,16 @@
           <span v-if="task.errorKind" class="badge err">{{ task.errorKind }}</span>
           <span class="spacer" style="flex: 1"></span>
           <button
-            v-if="task.status === '失败'"
+            v-if="isRunning"
+            class="btn sm"
+            type="button"
+            :disabled="cancelling"
+            @click="doCancel"
+          >
+            {{ cancelling ? '取消中…' : '取消导入' }}
+          </button>
+          <button
+            v-if="task.status === '失败' || task.status === '已取消'"
             class="btn sm primary"
             type="button"
             :disabled="retrying"
@@ -31,6 +40,24 @@
           >
             {{ retrying ? '重试中…' : '重试导入' }}
           </button>
+        </div>
+
+        <!-- 执行进度（FR-852）：阶段 + 已处理/总数 + 最后心跳 -->
+        <div v-if="isRunning" class="mt" style="display: flex; align-items: center; gap: 10px">
+          <div style="flex: 1; height: 8px; background: #eef2f7; border-radius: 4px; overflow: hidden">
+            <div
+              :style="{
+                width: percent + '%',
+                height: '100%',
+                background: '#2f6bff',
+                transition: 'width .3s'
+              }"
+            ></div>
+          </div>
+          <span class="mono" style="font-size: 12px">{{ progressText }}</span>
+        </div>
+        <div v-if="isRunning" class="sub" style="margin-top: 6px">
+          {{ task.cancelRequested ? '已请求取消，将在下一个检查点停止' : '每 2 秒自动刷新' }}
         </div>
 
         <dl class="kv mt">
@@ -434,11 +461,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Modal from '../components/Modal.vue'
 import Pager from '../components/Pager.vue'
 import StateBlock from '../components/StateBlock.vue'
 import {
+  cancelImportTask,
   createSampling,
   getImportReport,
   getImportTask,
@@ -492,6 +520,54 @@ const reportError = ref('')
 
 const retrying = ref(false)
 const retryOpen = ref(false)
+const cancelling = ref(false)
+
+/* 执行中：排队或"…中"都算运行中（FR-851／855） */
+const isRunning = computed(
+  () =>
+    task.value != null &&
+    (task.value.status === '排队' || task.value.status.endsWith('中'))
+)
+const percent = computed(() => {
+  const total = task.value?.progressTotal || 0
+  if (!total) return task.value?.status === '排队' ? 0 : 10
+  return Math.min(100, Math.round(((task.value?.progressDone || 0) * 100) / total))
+})
+const progressText = computed(() => {
+  const t = task.value
+  if (!t) return ''
+  if (!t.progressTotal) return t.status
+  return `${t.stage || t.status} ${t.progressDone}/${t.progressTotal}`
+})
+let pollTimer: number | undefined
+function startPolling() {
+  if (pollTimer) return
+  pollTimer = window.setInterval(async () => {
+    await loadTask()
+    if (!isRunning.value) stopPolling()
+  }, 2000)
+}
+function stopPolling() {
+  if (pollTimer) {
+    window.clearInterval(pollTimer)
+    pollTimer = undefined
+  }
+}
+onBeforeUnmount(stopPolling)
+
+async function doCancel() {
+  cancelling.value = true
+  try {
+    const r = await cancelImportTask(taskId.id)
+    toastOk(r.status === '已取消' ? '已取消' : '已请求取消，等待检查点停止')
+    await loadTask()
+  } catch (e) {
+    const err = e as ApiError
+    toastErr(err.code === ERR.BAD_STATE ? `不能取消：${err.message}` : err.message)
+  } finally {
+    cancelling.value = false
+  }
+}
 
 /* 待校对 */
 const review = ref<Page<ReviewItem>>({ list: [], total: 0, page: 1, size: 20 })
@@ -589,6 +665,8 @@ async function loadTask() {
   traceId.value = ''
   try {
     task.value = await getImportTask(taskId.id)
+    if (isRunning.value) startPolling()
+    else stopPolling()
   } catch (e) {
     const err = e as ApiError
     error.value = err.code === ERR.NOT_FOUND ? '任务不存在或已删除' : err.message
@@ -664,7 +742,7 @@ async function doRetry() {
   retrying.value = true
   try {
     await retryImportTask(taskId.id)
-    toastOk('重试完成')
+    toastOk('已重新排队')
     retryOpen.value = false
     await reloadAll()
   } catch (e) {

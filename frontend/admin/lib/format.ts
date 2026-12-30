@@ -84,6 +84,7 @@ export function toneOf(status: string | null | undefined): Tone {
     case '已停用':
       return 'err'
     case '已确认差异':
+    case '已取消':
       return 'info'
     case '通过审核':
       return 'ok'
