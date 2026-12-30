@@ -22,6 +22,8 @@
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <mybatis-plus.version>3.5.7</mybatis-plus.version>
+    <!-- 测试专用库：先 createdb herbmind_test，表由 Flyway 建；绝不写开发库 herbmind_dev -->
+    <test.db.url>jdbc:postgresql://localhost:5432/herbmind_test</test.db.url>
   </properties>
 
   <dependencies>
@@ -107,6 +109,22 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+      <!--
+        测试隔离：mvn test 固定连 herbmind_test，绝不写开发库 herbmind_dev。
+        每个 Spring 上下文启动时由 TestFlywayCleanConfig 先 clean 再 migrate，
+        库内无残留数据，用例可重复执行。
+        前置：createdb herbmind_test（只建库，表由 Flyway 建）。
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <systemPropertyVariables>
+            <spring.datasource.url>${test.db.url}</spring.datasource.url>
+            <spring.flyway.clean-disabled>false</spring.flyway.clean-disabled>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
     </plugins>
   </build>

@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 39a7d0c0bfd92919 -->
+<!-- SOURCE_HASH: 347eb97edc48276d -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 53 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 54 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -308,7 +308,7 @@
 
 ### `POST /api/admin/import-tasks`
 
-`multipart`：底本文件 + `bookId`；返回任务号
+`multipart`：底本文件 + `bookId`；校验并落盘后立即返回 `status=排队`（v0.46，D-096）
 
 - **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-803`
 
@@ -317,47 +317,88 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `bookId` | string | 是 | 已存在的书目（`待导入`） |
+| `file` | file | 是 | `.docx` 或 `.txt`；单文件 ≤50MB，整请求 ≤60MB |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `taskId` | string | 任务号，进任务详情页轮询用 |
+| `status` | string | 新建任务恒为 `排队`；命中幂等键时返回该任务的当前状态 |
+| `idempotent` | boolean | `true` 表示同书同一份文件已提交过，未新建任务 |
 <!-- HAND:END -->
 
 ### `GET /api/admin/import-tasks/{id}`
 
-状态、环节、进度计数
+状态、环节、进度计数、心跳、取消标记、重试次数
 
 - **覆盖需求**：`FR-803`
 
 <!-- HAND:BEGIN GET /api/admin/import-tasks/{id} -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无参数。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `taskId` | string | 任务号 |
+| `bookId` | string | 书目标识 |
+| `status` | string | `排队／解析中／切分中／标注中／质检中／已完成／失败／已取消` |
+| `stage` | string\|null | 最后环节 |
+| `errorKind` | string\|null | `质检缺项／业务校验／系统错误／进程中断／超时／队列已满` |
+| `totalUnits` | int | 解析出的单元总数 |
+| `dedupCount` | int | 去重数 |
+| `fragmentCount` | int | 碎片清洗数 |
+| `naturePrefillRate` | number\|null | 性质预填覆盖率，0～100 |
+| `vocabMatchRate` | number\|null | 词表匹配率，0～100 |
+| `collisionPendingCount` | int | 未确认的碰撞组数 |
+| `progressDone` | int | 当前阶段已处理段数 |
+| `progressTotal` | int | 当前阶段待处理段数；0 表示尚未开始或无法预估 |
+| `heartbeatAt` | string\|null | 最近一次心跳（带时区） |
+| `cancelRequested` | boolean | 是否已请求取消 |
+| `attemptCount` | int | 已重试次数，首次执行为 0 |
+| `createdAt`／`startedAt`／`finishedAt` | string\|null | 时间 |
+<!-- HAND:END -->
+
+### `POST /api/admin/import-tasks/{id}/cancel`
+
+软取消：排队任务直接置"已取消"，执行中置取消标记（v0.46，D-096）
+
+- **覆盖需求**：`FR-803`
+
+<!-- HAND:BEGIN POST /api/admin/import-tasks/{id}/cancel -->
+#### 请求
+
+无请求体。
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `taskId` | string | 任务号 |
+| `status` | string | `已取消`（排队任务立即取消）／`取消中`（执行中已置标记，待管道退出） |
 <!-- HAND:END -->
 
 ### `POST /api/admin/import-tasks/{id}/retry`
 
-整批重试（先清理半成品）
+整批重试（失败或已取消可用；先清理半成品，再异步重跑）
 
 - **覆盖需求**：`FR-803`
 
 <!-- HAND:BEGIN POST /api/admin/import-tasks/{id}/retry -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无请求体。仅 `失败` 与 `已取消` 可重试。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `taskId` | string | 任务号（重试沿用同一任务行） |
+| `status` | string | 恒为 `排队`，随后用 `GET /{id}` 轮询 |
 <!-- HAND:END -->
 
 ### `GET /api/admin/import-tasks/{id}/report`
@@ -377,9 +418,9 @@
 |---|---|---|
 | `taskId` | string | 任务号 |
 | `bookId` | string | 书目标识 |
-| `status` | string | `排队／解析中／切分中／标注中／质检中／已完成／失败` |
+| `status` | string | `排队／解析中／切分中／标注中／质检中／已完成／失败／已取消` |
 | `stage` | string\|null | 失败时保留最后环节 |
-| `errorKind` | string\|null | 失败定位：`质检缺项／业务校验／系统错误` |
+| `errorKind` | string\|null | 失败定位：`质检缺项／业务校验／系统错误／进程中断／超时／队列已满` |
 | `totalUnits` | int | 解析出的单元总数（含被挂起与未入库） |
 | `dedupCount` | int | 去重数（FR-112） |
 | `fragmentCount` | int | 碎片清洗数（FR-113） |

@@ -34,6 +34,8 @@ public class ImportRepository {
                           int totalUnits, int dedupCount, int fragmentCount, int tableCount,
                           BigDecimal naturePrefillRate, BigDecimal vocabMatchRate,
                           int collisionPendingCount, String errorKind, String idempotencyKey,
+                          int progressDone, int progressTotal, OffsetDateTime heartbeatAt,
+                          boolean cancelRequested, int attemptCount, String createdBy,
                           OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt) {
     }
 
@@ -60,7 +62,9 @@ public class ImportRepository {
         List<TaskRow> rows = jdbc.query(
                 "SELECT id, book_id, status, stage, total_units, dedup_count, fragment_count, table_count,"
                         + " nature_prefill_rate, vocab_match_rate, collision_pending_count,"
-                        + " error_kind, idempotency_key, created_at, started_at, finished_at"
+                        + " error_kind, idempotency_key, progress_done, progress_total, heartbeat_at,"
+                        + " cancel_requested, attempt_count, created_by,"
+                        + " created_at, started_at, finished_at"
                         + " FROM import_task " + where,
                 (rs, i) -> new TaskRow(
                         rs.getString("id"),
@@ -76,15 +80,93 @@ public class ImportRepository {
                         rs.getInt("collision_pending_count"),
                         rs.getString("error_kind"),
                         rs.getString("idempotency_key"),
+                        rs.getInt("progress_done"),
+                        rs.getInt("progress_total"),
+                        rs.getObject("heartbeat_at", OffsetDateTime.class),
+                        rs.getBoolean("cancel_requested"),
+                        rs.getInt("attempt_count"),
+                        rs.getString("created_by"),
                         rs.getObject("created_at", OffsetDateTime.class),
                         rs.getObject("started_at", OffsetDateTime.class),
                         rs.getObject("finished_at", OffsetDateTime.class)), arg);
         return rows.stream().findFirst();
     }
 
-    public void insertTask(String id, String bookId, String idempotencyKey) {
-        jdbc.update("INSERT INTO import_task (id, book_id, status, idempotency_key) VALUES (?, ?, '排队', ?)",
-                id, bookId, idempotencyKey);
+    public void insertTask(String id, String bookId, String idempotencyKey, String createdBy) {
+        jdbc.update("INSERT INTO import_task (id, book_id, status, idempotency_key, created_by)"
+                        + " VALUES (?, ?, '排队', ?, ?)",
+                id, bookId, idempotencyKey, createdBy);
+    }
+
+    /**
+     * 领取任务（FR-853）：条件更新保证同一任务只会被一个线程执行一次。
+     *
+     * @return true 表示领取成功；false 表示已被领取或状态不是"排队"
+     */
+    public boolean claim(String taskId) {
+        return jdbc.update("UPDATE import_task SET status = '解析中', stage = '解析',"
+                        + " started_at = COALESCE(started_at, now()), heartbeat_at = now(),"
+                        + " progress_done = 0, progress_total = 0"
+                        + " WHERE id = ? AND status = '排队'", taskId) > 0;
+    }
+
+    /** 进度与心跳（FR-852）：status 复用阶段名，stage 存失败时展示的两字阶段。 */
+    public void progress(String taskId, String status, int done, int total) {
+        jdbc.update("UPDATE import_task SET status = ?, stage = ?, progress_done = ?,"
+                        + " progress_total = ?, heartbeat_at = now() WHERE id = ?",
+                status, stageLabel(status), Math.max(done, 0), Math.max(total, 0), taskId);
+    }
+
+    private String stageLabel(String status) {
+        return status.endsWith("中") ? status.substring(0, status.length() - 1) : status;
+    }
+
+    public boolean cancelRequested(String taskId) {
+        Boolean flag = jdbc.queryForObject(
+                "SELECT cancel_requested FROM import_task WHERE id = ?", Boolean.class, taskId);
+        return Boolean.TRUE.equals(flag);
+    }
+
+    /** 软取消（FR-855）：只置标记，由执行线程在安全点退出；已终态的任务不重复置。 */
+    public boolean requestCancel(String taskId) {
+        return jdbc.update("UPDATE import_task SET cancel_requested = true"
+                + " WHERE id = ? AND status IN ('排队','解析中','切分中','标注中','质检中')", taskId) > 0;
+    }
+
+    public void markCancelled(String taskId) {
+        jdbc.update("UPDATE import_task SET status = '已取消', finished_at = now()"
+                + " WHERE id = ?", taskId);
+    }
+
+    /** 重启恢复（FR-856）：排队任务重新入队。 */
+    public List<String> findQueuedIds(int limit) {
+        return jdbc.queryForList("SELECT id FROM import_task WHERE status = '排队'"
+                + " ORDER BY created_at LIMIT ?", String.class, limit);
+    }
+
+    /** 心跳超时的执行中任务（僵尸）。 */
+    public List<TaskRow> findStale(OffsetDateTime before) {
+        return jdbc.query("SELECT id, book_id, status, stage, total_units, dedup_count, fragment_count,"
+                        + " table_count, nature_prefill_rate, vocab_match_rate, collision_pending_count,"
+                        + " error_kind, idempotency_key, progress_done, progress_total, heartbeat_at,"
+                        + " cancel_requested, attempt_count, created_by, created_at, started_at, finished_at"
+                        + " FROM import_task WHERE status IN ('解析中','切分中','标注中','质检中')"
+                        + " AND (heartbeat_at IS NULL OR heartbeat_at < ?) ORDER BY created_at",
+                (rs, i) -> new TaskRow(rs.getString("id"), rs.getString("book_id"), rs.getString("status"),
+                        rs.getString("stage"), rs.getInt("total_units"), rs.getInt("dedup_count"),
+                        rs.getInt("fragment_count"), rs.getInt("table_count"),
+                        rs.getBigDecimal("nature_prefill_rate"), rs.getBigDecimal("vocab_match_rate"),
+                        rs.getInt("collision_pending_count"), rs.getString("error_kind"),
+                        rs.getString("idempotency_key"), rs.getInt("progress_done"),
+                        rs.getInt("progress_total"), rs.getObject("heartbeat_at", OffsetDateTime.class),
+                        rs.getBoolean("cancel_requested"), rs.getInt("attempt_count"),
+                        rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("started_at", OffsetDateTime.class),
+                        rs.getObject("finished_at", OffsetDateTime.class)), before);
+    }
+
+    public void bumpAttempt(String taskId) {
+        jdbc.update("UPDATE import_task SET attempt_count = attempt_count + 1 WHERE id = ?", taskId);
     }
 
     public void updateStatus(String taskId, String status) {
@@ -110,7 +192,8 @@ public class ImportRepository {
         jdbc.update("UPDATE import_task SET status = '排队', stage = NULL, started_at = NULL,"
                 + " finished_at = NULL, total_units = 0, dedup_count = 0, fragment_count = 0, table_count = 0,"
                 + " nature_prefill_rate = NULL, vocab_match_rate = NULL, collision_pending_count = 0,"
-                + " error_kind = NULL WHERE id = ?", taskId);
+                + " error_kind = NULL, progress_done = 0, progress_total = 0, heartbeat_at = NULL,"
+                + " cancel_requested = false WHERE id = ?", taskId);
     }
 
     public void updateBookStatus(String bookId, String status) {

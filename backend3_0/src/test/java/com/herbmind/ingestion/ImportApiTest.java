@@ -200,7 +200,13 @@ class ImportApiTest {
         String content = new String(miniBook(), StandardCharsets.UTF_8)
                 .replaceFirst("(?m)^第一篇 总论\\r?\\n", "");
         MvcResult result = upload(bookId, "mini-book.txt", content.getBytes(StandardCharsets.UTF_8));
-        assertThat(code(result)).isEqualTo(3005);
+        // 异步化后质检缺项不再以 3005 同步返回，而是任务落"失败"（FR-854）。
+        assertThat(code(result)).isZero();
+        String taskId = data(result).path("taskId").asText();
+        JsonNode task = data(mockMvc.perform(get("/api/admin/import-tasks/{id}", taskId)
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn());
+        assertThat(task.path("status").asText()).isEqualTo("失败");
 
         assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isZero();
         assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ?", bookId)).isZero();
@@ -310,12 +316,33 @@ class ImportApiTest {
     }
 
     private MvcResult upload(String bookId, String filename, byte[] bytes) throws Exception {
-        return mockMvc.perform(multipart("/api/admin/import-tasks")
+        MvcResult result = mockMvc.perform(multipart("/api/admin/import-tasks")
                         .file(new MockMultipartFile("file", filename, "text/plain", bytes))
                         .param("bookId", bookId)
                         .header("Authorization", "Bearer " + adminToken()))
                 .andExpect(status().isOk())
                 .andReturn();
+        // 提交已改为异步（FR-851）：只有受理成功才等待任务进入终态，失败分支由用例自行断言。
+        if (code(result) == 0) {
+            awaitTask(data(result).path("taskId").asText());
+        }
+        return result;
+    }
+
+    /** 轮询到终态：异步导入下，库内断言必须在任务结束后再做。 */
+    private void awaitTask(String taskId) throws Exception {
+        long deadline = System.currentTimeMillis() + 20_000;
+        while (System.currentTimeMillis() < deadline) {
+            JsonNode task = data(mockMvc.perform(get("/api/admin/import-tasks/{id}", taskId)
+                            .header("Authorization", "Bearer " + adminToken()))
+                    .andExpect(status().isOk()).andReturn());
+            String status = task.path("status").asText();
+            if ("已完成".equals(status) || "失败".equals(status) || "已取消".equals(status)) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("导入任务未在 20s 内进入终态：" + taskId);
     }
 
     private int code(MvcResult result) throws Exception {

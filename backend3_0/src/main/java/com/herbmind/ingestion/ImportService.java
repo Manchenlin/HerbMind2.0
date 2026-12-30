@@ -16,7 +16,9 @@ import com.herbmind.norm.NormService;
 import com.herbmind.security.AuditLogWriter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * M-05 导入的编排与写库（docs/05 §19.2）。
@@ -59,11 +62,13 @@ public class ImportService {
     private final ConflictWriter conflicts;
     private final AuditLogWriter audit;
     private final TransactionTemplate tx;
+    private final TaskExecutor executor;
     private final Path uploadDir;
 
     public ImportService(ImportRepository repo, ImportPipeline pipeline, VocabService vocab,
                          NormService norm, ConflictWriter conflicts, AuditLogWriter audit,
                          PlatformTransactionManager txManager,
+                         @Qualifier("importExecutor") TaskExecutor executor,
                          @Value("${herbmind.import.upload-dir:./target/imports}") String uploadDir) {
         this.repo = repo;
         this.pipeline = pipeline;
@@ -72,6 +77,7 @@ public class ImportService {
         this.conflicts = conflicts;
         this.audit = audit;
         this.tx = new TransactionTemplate(txManager);
+        this.executor = executor;
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath();
     }
 
@@ -107,10 +113,10 @@ public class ImportService {
         }
 
         String taskId = UUID.randomUUID().toString();
-        repo.insertTask(taskId, bookId, key);
+        repo.insertTask(taskId, bookId, key, actorId);
         saveFile(taskId, bytes);
-        run(taskId, bookId, book.name(), bytes, actorId, "IMPORT_CREATE");
-        return new ImportResult(taskId, "已完成", false);
+        dispatch(taskId);
+        return new ImportResult(taskId, "排队", false);
     }
 
     public ImportRepository.TaskRow task(String taskId) {
@@ -118,23 +124,163 @@ public class ImportService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "导入任务不存在"));
     }
 
-    /** 整批重试：只有失败任务可重试；先清半成品，再用同一份底本重跑（docs/05 §10.3）。 */
+    /** 整批重试：失败或已取消的任务可重试；先清半成品，再用同一份底本重跑（docs/05 §10.3）。 */
     public ImportResult retry(String taskId, String actorId) {
         ImportRepository.TaskRow task = task(taskId);
-        if (!"失败".equals(task.status())) {
-            throw new BizException(ErrorCode.ILLEGAL_STATE, "只有失败的导入任务可以重试");
+        if (!"失败".equals(task.status()) && !"已取消".equals(task.status())) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "只有失败或已取消的导入任务可以重试");
         }
         Path file = uploadPath(taskId);
         if (!Files.exists(file)) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "底本文件已清理，无法原地重试，请重新上传");
         }
-        ImportRepository.BookRow book = repo.findBook(task.bookId())
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
         conflicts.deleteByBook(task.bookId());
         repo.deleteBookContent(task.bookId());
         repo.resetTask(taskId);
-        run(taskId, task.bookId(), book.name(), readFile(file), actorId, "IMPORT_RETRY");
-        return new ImportResult(taskId, "已完成", false);
+        repo.bumpAttempt(taskId);
+        dispatch(taskId);
+        return new ImportResult(taskId, "排队", false);
+    }
+
+    /**
+     * 软取消（FR-855）：排队任务立即取消；执行中只置标记，由执行线程在安全点退出。
+     * <p>并发读与置标记之间可能被执行线程抢先完成，此时返回"已完成"，调用方按提示处理。
+     */
+    public String cancel(String taskId, String actorId) {
+        ImportRepository.TaskRow task = task(taskId);
+        if (!"排队".equals(task.status()) && !task.status().endsWith("中")) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "任务已结束，不能取消");
+        }
+        repo.requestCancel(taskId);
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("from", task.status());
+        audit.record(actorId == null ? "system" : actorId, "IMPORT_CANCEL", "import_task", taskId,
+                "请求取消", detail);
+        if ("排队".equals(task.status())) {
+            cleanup(task);
+            repo.markCancelled(taskId);
+            return "已取消";
+        }
+        return "取消中";
+    }
+
+    /** 重启后把"排队"任务重新投递（FR-856）。 */
+    public void requeue(String taskId) {
+        dispatch(taskId);
+    }
+
+    /** 投递到执行线程池；队列满时不静默丢弃，任务落"失败（队列已满）"。 */
+    private void dispatch(String taskId) {        try {
+            executor.execute(() -> execute(taskId));
+        } catch (RejectedExecutionException e) {
+            log.warn("导入任务投递被拒绝 taskId={}", taskId, e);
+            repo.failTask(taskId, "排队", "队列已满");
+        }
+    }
+
+    /**
+     * 执行一个已落库的任务（FR-851）：先条件领取，领不到说明已被其它线程执行或已不在排队态。
+     * <p>解析与标注都在事务外，只有写库在事务内——这样进度对别的连接可见，事务也短。
+     */
+    public void execute(String taskId) {
+        ImportRepository.TaskRow task = repo.findTask(taskId).orElse(null);
+        if (task == null || !repo.claim(taskId)) {
+            return;
+        }
+        ImportRepository.BookRow book = repo.findBook(task.bookId()).orElse(null);
+        if (book == null) {
+            repo.failTask(taskId, "解析", "书目缺失");
+            return;
+        }
+        Path file = uploadPath(taskId);
+        if (!Files.exists(file)) {
+            repo.failTask(taskId, "解析", "底本文件已清理");
+            return;
+        }
+        execute(taskId, task.bookId(), book.name(), readFile(file), task.createdBy(),
+                task.attemptCount() > 0 ? "IMPORT_RETRY" : "IMPORT_CREATE");
+    }
+
+    private void execute(String taskId, String bookId, String bookName, byte[] bytes,
+                         String actorId, String auditAction) {
+        String[] stage = {"解析"};
+        try {
+            if (repo.cancelRequested(taskId)) {
+                cleanupAndCancel(repo.findTask(taskId).orElseThrow());
+                return;
+            }
+            DocxTextExtractor.Extracted extracted = extract(bytes);
+            ImportPipeline.Progress progress = new ImportPipeline.Progress() {
+                @Override
+                public void on(String s, int done, int total) {
+                    stage[0] = s.endsWith("中") ? s.substring(0, s.length() - 1) : s;
+                    repo.progress(taskId, s, done, total);
+                }
+
+                @Override
+                public boolean cancelled() {
+                    return repo.cancelRequested(taskId);
+                }
+            };
+            ImportDraft draft = pipeline.run(bookName, extracted.text(), s -> { }, progress);
+            if (!draft.qcMissing.isEmpty()) {
+                throw new QualityGateFailure(draft.qcMissing);
+            }
+            // 写库前最后一次取消检查：保证"取消"不会留下半本书。
+            if (repo.cancelRequested(taskId)) {
+                cleanupAndCancel(repo.findTask(taskId).orElseThrow());
+                return;
+            }
+            tx.executeWithoutResult(status -> {
+                persist(taskId, bookId, draft, extracted.tableCount());
+                Map<String, Object> detail = new LinkedHashMap<>();
+                detail.put("bookId", bookId);
+                detail.put("bookName", bookName);
+                audit.record(actorId == null ? "system" : actorId, auditAction, "import_task", taskId,
+                        "成功", detail);
+            });
+            deleteFile(taskId);
+        } catch (ImportCancelledException e) {
+            cleanupAndCancel(repo.findTask(taskId).orElseThrow());
+        } catch (QualityGateFailure e) {
+            repo.failTask(taskId, "质检", "质检缺项");
+        } catch (BizException e) {
+            repo.failTask(taskId, stage[0], "业务校验");
+        } catch (RuntimeException e) {
+            log.error("导入失败 taskId={} stage={}", taskId, stage[0], e);
+            repo.failTask(taskId, stage[0], "系统错误");
+        }
+    }
+
+    /** 取消后的清理：删已写内容、保留底本文件（便于重试）、状态置"已取消"。 */
+    private void cleanupAndCancel(ImportRepository.TaskRow task) {
+        cleanup(task);
+        repo.markCancelled(task.id());
+    }
+
+    private void cleanup(ImportRepository.TaskRow task) {
+        conflicts.deleteByBook(task.bookId());
+        repo.deleteBookContent(task.bookId());
+    }
+
+    /** 重启恢复（FR-856）：进程重启后不存在仍在执行的线程，执行中任务一律收敛为失败（进程中断）。 */
+    public void recover(ImportRepository.TaskRow task) {
+        ImportRepository.TaskRow current = repo.findTask(task.id()).orElse(null);
+        if (current == null || !current.status().endsWith("中")) {
+            return;
+        }
+        if (current.cancelRequested()) {
+            cleanupAndCancel(current);
+            return;
+        }
+        cleanup(current);
+        repo.failTask(current.id(), current.stage() == null ? "执行" : current.stage(), "进程中断");
+    }
+
+    /** 超时（FR-857）：超过上限仍在执行中的任务，标记取消并收敛为失败。 */
+    public void timeout(ImportRepository.TaskRow task) {
+        repo.requestCancel(task.id());
+        repo.failTask(task.id(), task.stage() == null ? "执行" : task.stage(), "超时");
     }
 
     /** 导入报告：库内计数 + 存储的六项门禁计数，口径见 FR-118 与 docs/08 §6.3。 */
@@ -201,40 +347,6 @@ public class ImportService {
             }
         }
         return unmatched;
-    }
-
-    private void run(String taskId, String bookId, String bookName, byte[] bytes,
-                     String actorId, String auditAction) {
-        String[] stage = {"解析"};
-        try {
-            tx.executeWithoutResult(status -> {
-                DocxTextExtractor.Extracted extracted = extract(bytes);
-                ImportDraft draft = pipeline.run(bookName, extracted.text(),
-                        s -> {
-                            stage[0] = s.replace("中", "");
-                            repo.updateStatus(taskId, s);
-                        });
-                if (!draft.qcMissing.isEmpty()) {
-                    throw new QualityGateFailure(draft.qcMissing);
-                }
-                persist(taskId, bookId, draft, extracted.tableCount());
-                Map<String, Object> detail = new LinkedHashMap<>();
-                detail.put("bookId", bookId);
-                detail.put("bookName", bookName);
-                audit.record(actorId, auditAction, "import_task", taskId, "成功", detail);
-            });
-            deleteFile(taskId);
-        } catch (QualityGateFailure e) {
-            repo.failTask(taskId, "质检", "质检缺项");
-            throw new BizException(ErrorCode.ILLEGAL_STATE, "导入未通过质检：" + String.join("；", e.items));
-        } catch (BizException e) {
-            repo.failTask(taskId, stage[0], "业务校验");
-            throw e;
-        } catch (RuntimeException e) {
-            log.error("导入失败 taskId={} stage={}", taskId, stage[0], e);
-            repo.failTask(taskId, stage[0], "系统错误");
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "导入在" + stage[0] + "环节失败，请重试");
-        }
     }
 
     private void persist(String taskId, String bookId, ImportDraft draft, int tableCount) {

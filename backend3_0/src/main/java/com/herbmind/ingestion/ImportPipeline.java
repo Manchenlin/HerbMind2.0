@@ -57,31 +57,74 @@ public class ImportPipeline {
         this.extractor = new EntityExtractor(norm, vocab);
     }
 
+    /** 每隔多少段检查一次取消（FR-855）；50 段在 598 段的底本上约 12 个检查点。 */
+    public static final int CANCEL_CHECK_EVERY = 50;
+
+    /** 进度与取消点：{@code done/total} 指当前阶段；{@code cancelled()} 为真时在安全点抛出取消异常。 */
+    public interface Progress {
+        void on(String stage, int done, int total);
+
+        boolean cancelled();
+    }
+
+    private void tick(Progress progress, String stage, int done, int total) {
+        if (progress != null) {
+            progress.on(stage, done, total);
+        }
+    }
+
+    private void checkCancelled(Progress progress) {
+        if (progress != null && progress.cancelled()) {
+            throw new ImportCancelledException();
+        }
+    }
+
     /**
      * @param stage 状态机回调，按"解析中→切分中→标注中→质检中"上报；传 {@code null} 表示不关心
      */
     public ImportDraft run(String bookName, String content, Consumer<String> stage) {
+        return run(bookName, content, stage, null);
+    }
+
+    /**
+     * 带进度与取消点的版本（FR-852／FR-855）。
+     * <p>进度只在"标注"阶段逐段上报（长尾在这里）；取消只在阶段边界与每 {@value #CANCEL_CHECK_EVERY} 段检查，
+     * 保证不会在写库中途强行中断（写库在事务里，由调用方在提交前判定）。
+     */
+    public ImportDraft run(String bookName, String content, Consumer<String> stage, Progress progress) {
         report(stage, "解析中");
+        tick(progress, "解析中", 0, 1);
         ParseResult parsed = parser.parse(bookName, content);
 
         report(stage, "切分中");
         List<ChapterNode> roots = treeBuilder.build(parsed.blocks());
         List<UnitDraft> units = flatten(roots);
+        tick(progress, "切分中", units.size(), units.size());
+        checkCancelled(progress);
 
         report(stage, "标注中");
+        int total = units.size();
+        int done = 0;
         for (UnitDraft unit : units) {
             unit.normText = norm.normalize(unit.displayText);
             unit.nature = nature.prefill(unit.firstLine());
             unit.clauseNo = clauseOf(unit.firstLine());
             citationOf(unit);
+            done++;
+            if (done % CANCEL_CHECK_EVERY == 0 || done == total) {
+                tick(progress, "标注中", done, total);
+                checkCancelled(progress);
+            }
         }
         List<FormulaDraft> formulas = extractor.extract(units);
         for (UnitDraft unit : units) {
             judgeCriteria(unit);
         }
         List<CollisionGroup> collisions = collisions(units);
+        tick(progress, "标注中", total, total);
 
         report(stage, "质检中");
+        tick(progress, "质检中", 0, 1);
         List<String> missing = qualityCheck(bookName, roots, parsed.directoryTitles());
 
         int natureFilled = (int) units.stream().filter(u -> u.nature != null).count();

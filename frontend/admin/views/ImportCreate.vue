@@ -6,7 +6,7 @@
         <div class="card-h" style="margin-bottom: 10px">
           <h2>
             <span class="badge ok" style="margin-right: 8px">{{ result.status }}</span>
-            导入完成
+            已提交，后台导入中
           </h2>
           <span class="spacer"></span>
           <span v-if="result.idempotent" class="badge warn">幂等返回</span>
@@ -21,7 +21,7 @@
           <dt>任务标识</dt>
           <dd class="mono">{{ result.taskId }}</dd>
           <dt>耗时</dt>
-          <dd>{{ elapsed }} 秒（同步执行）</dd>
+          <dd>{{ elapsed }} 秒（上传耗时；解析与写库在后台进行）</dd>
         </dl>
 
         <div class="row wrap mt">
@@ -131,12 +131,12 @@
         <div v-if="submitting" style="margin-top: 4px">
           <div class="row" style="justify-content: space-between; margin-bottom: 6px">
             <span class="small muted">
-              导入进行中，已用时 <b class="mono">{{ elapsed }}</b> 秒 —— 后端同步执行，请勿关闭页面
+              正在上传，已用时 <b class="mono">{{ elapsed }}</b> 秒 —— 上传完成后后台自动导入，可离开本页
             </span>
           </div>
           <div class="bar indet"><i></i></div>
           <div class="hint" style="margin-top: 6px">
-            真实底本可能数十秒。请求超时上限设成了 180 秒，超时不代表失败，可拿任务号去查。
+            提交后立即返回任务号，进度在「任务详情」里看（每 2 秒自动刷新）。
           </div>
         </div>
 
@@ -376,7 +376,7 @@ async function submit() {
       status: res.status,
       at: new Date().toISOString()
     })
-    toastOk(res.idempotent ? '已存在相同任务，返回原任务' : `导入完成（${res.status}）`)
+    toastOk(res.idempotent ? '已存在相同任务，返回原任务' : '已提交，正在后台导入')
   } catch (e) {
     const err = e as ApiError
     error.value = err.message || '导入失败'
