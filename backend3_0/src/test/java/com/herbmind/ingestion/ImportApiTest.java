@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.herbmind.auth.AuthPrincipal;
 import com.herbmind.auth.AuthTestSupport;
+import com.herbmind.catalog.ApplicationFileStore;
 import com.herbmind.governance.ConflictWriter;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
@@ -33,6 +34,7 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -60,6 +62,8 @@ class ImportApiTest {
     private ConflictWriter conflicts;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private ApplicationFileStore applicationFiles;
 
     private final List<String> createdBooks = new ArrayList<>();
     private AuthTestSupport.Account admin;
@@ -178,6 +182,101 @@ class ImportApiTest {
         assertThat(report.path("gates").path("结构").asText()).contains("告警");
         assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ? AND level = 1", bookId)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("md 底本：# 个数直接定级（1～4 级），报告 sourceFormat=md、未关联申请时原文校验不适用")
+    void importsMarkdownBook() throws Exception {
+        String bookId = createBook();
+        String md = """
+                # 第一篇 总论
+                卷首一句。
+                ## 第一节 源流
+                桂枝例汤 治太阳中风，头痛发热。条一
+                组成：桂枝三两、芍药三两、甘草二两。
+                ### 一、伤寒
+                小节一句。
+                #### （一）太阳病
+                太阳之为病，脉浮，头项强痛而恶寒。
+                """;
+
+        MvcResult result = upload(bookId, "mini.md", md.getBytes(StandardCharsets.UTF_8));
+        assertThat(code(result)).isZero();
+        String taskId = data(result).path("taskId").asText();
+
+        for (int level = 1; level <= 4; level++) {
+            assertThat(count("SELECT count(*) FROM chapter WHERE book_id = ? AND level = ?", bookId, level))
+                    .isEqualTo(1);
+        }
+        // 组成行并进它上面的那条单元（与 txt 底本同一口径），不另起单元
+        assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(4);
+        // 改由引导词表判定后，方名与药味照常落库（FR-819、FR-821）
+        assertThat(count("SELECT count(*) FROM formula_herb fh JOIN formula f ON f.id = fh.formula_id"
+                + " WHERE f.book_id = ?", bookId)).isEqualTo(3);
+
+        JsonNode report = report(taskId);
+        assertThat(report.path("sourceFormat").asText()).isEqualTo("md");
+        assertThat(report.path("mdVerified").isNull()).isTrue();
+        assertThat(report.path("gates").path("原文").asText()).startsWith("未校验");
+    }
+
+    @Test
+    @DisplayName("原文一致性校验：md 改一个字 → 阻断（原文校验）；「知悉风险仍导入」后放行并写审计")
+    void mdParityGateBlocksAndCanBeAccepted() throws Exception {
+        // 申请原文（docx）与转换后的 md 只差一个字：恶寒 → 恶风
+        byte[] source = docxFromText("第一篇 总论\n太阳之为病，脉浮，头项强痛而恶寒。"
+                .getBytes(StandardCharsets.UTF_8));
+        String applicationId = UUID.randomUUID().toString();
+        ApplicationFileStore.Stored stored = applicationFiles.store(
+                new MockMultipartFile("file", "伤寒论.docx", "application/octet-stream", source), applicationId);
+        jdbc.update("INSERT INTO book_application (id, title, author, edition, catalog, purpose,"
+                        + " file_name, file_path, file_size, file_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                applicationId, BOOK_NAME, "示例课题组", "示例出版社 2026 年版", "第一篇 总论", "课程建设",
+                stored.fileName(), stored.relativePath(), stored.size(), stored.sha256());
+
+        try {
+            String bookId = createBook();
+            String md = "# 第一篇 总论\n太阳之为病，脉浮，头项强痛而恶风。";
+            MvcResult result = upload(bookId, "diff.md", md.getBytes(StandardCharsets.UTF_8), applicationId);
+            assertThat(code(result)).isZero();
+            String taskId = data(result).path("taskId").asText();
+
+            assertThat(jdbc.queryForObject("SELECT status FROM import_task WHERE id = ?", String.class, taskId))
+                    .isEqualTo("失败");
+            assertThat(jdbc.queryForObject("SELECT error_kind FROM import_task WHERE id = ?",
+                    String.class, taskId)).isEqualTo("原文校验");
+            assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isZero();
+
+            JsonNode report = report(taskId);
+            assertThat(report.path("mdVerified").asBoolean()).isFalse();
+            assertThat(report.path("gates").path("原文").asText()).startsWith("不通过");
+            JsonNode hunks = report.path("mdDiff").path("hunks");
+            assertThat(hunks.size()).isEqualTo(1);
+            assertThat(hunks.get(0).path("md").asText()).startsWith("风");
+            assertThat(hunks.get(0).path("source").asText()).startsWith("寒");
+
+            // 知悉风险仍导入：不重传底本，只置确认标记后重跑
+            assertThat(code(mockMvc.perform(post("/api/admin/import-tasks/{id}/retry", taskId)
+                            .param("acceptMdDiff", "true")
+                            .header("Authorization", "Bearer " + adminToken()))
+                    .andReturn())).isZero();
+            awaitTask(taskId);
+
+            assertThat(jdbc.queryForObject("SELECT status FROM import_task WHERE id = ?", String.class, taskId))
+                    .isEqualTo("已完成");
+            JsonNode accepted = report(taskId);
+            assertThat(accepted.path("mdVerified").asBoolean()).isFalse();
+            assertThat(accepted.path("mdAcknowledged").asBoolean()).isTrue();
+            assertThat(accepted.path("gates").path("原文").asText()).isEqualTo("有差异，已确认仍导入");
+            assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isPositive();
+            assertThat(count("SELECT count(*) FROM audit_log WHERE action = 'IMPORT_ACCEPT_MD_DIFF'"
+                    + " AND target_id = ? AND actor_id = ?", taskId, admin.userId())).isEqualTo(1);
+        } finally {
+            // 导入任务引用着申请（fk_import_task_application），先清任务再删申请
+            jdbc.update("DELETE FROM import_task WHERE application_id = ?", applicationId);
+            jdbc.update("DELETE FROM book_application WHERE id = ?", applicationId);
+            applicationFiles.delete(stored.relativePath());
+        }
     }
 
     @Test
@@ -347,10 +446,19 @@ class ImportApiTest {
     }
 
     private MvcResult upload(String bookId, String filename, byte[] bytes) throws Exception {
-        MvcResult result = mockMvc.perform(multipart("/api/admin/import-tasks")
-                        .file(new MockMultipartFile("file", filename, "text/plain", bytes))
-                        .param("bookId", bookId)
-                        .header("Authorization", "Bearer " + adminToken()))
+        return upload(bookId, filename, bytes, null);
+    }
+
+    private MvcResult upload(String bookId, String filename, byte[] bytes, String applicationId)
+            throws Exception {
+        var request = multipart("/api/admin/import-tasks")
+                .file(new MockMultipartFile("file", filename, "text/plain", bytes))
+                .param("bookId", bookId)
+                .header("Authorization", "Bearer " + adminToken());
+        if (applicationId != null) {
+            request.param("applicationId", applicationId);
+        }
+        MvcResult result = mockMvc.perform(request)
                 .andExpect(status().isOk())
                 .andReturn();
         // 提交已改为异步（FR-851）：只有受理成功才等待任务进入终态，失败分支由用例自行断言。
