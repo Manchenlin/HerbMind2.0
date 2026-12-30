@@ -44,7 +44,7 @@ public class ContentRepository {
     public record MentionRow(String unitId, String formulaId, String name, boolean primary) {
     }
 
-    /** 按章全文用：单元带上所属章名与层级，前端据此在连续正文里插小节标题（FR-824）。 */
+    /** 按章全文用：单元带上所属章名与层级，前端据此在连续正文里插小节标题（FR-210）。 */
     public record ChapterUnitRow(String id, String chapterId, String chapterName, int chapterLevel,
                                  int seq, String clauseNo, String displayText, String sourceNature,
                                  boolean criteriaComplete, String quotedFromBook,
@@ -98,7 +98,7 @@ public class ContentRepository {
     }
 
     /**
-     * 按章取全文（FR-824）：该章与全部下级章的单元，按"先本章、再各子章（先序）"的顺序连续返回。
+     * 按章取全文（FR-210）：该章与全部下级章的单元，按"先本章、再各子章（先序）"的顺序连续返回。
      * <p>阅读页要的是一本可以连着读的书，不是一页 40 段的表格；分页端点保留给需要小批量的调用方。
      * {@code path} 是递归过程中累积的 seq 数组，用它排序即可得到先序，不必在 Java 里再拼树。
      */

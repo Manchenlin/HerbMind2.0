@@ -83,7 +83,7 @@ export const chapters = (bookId: string) => request<Chapter[]>(`/api/app/books/$
 export const units = (chapterId: string, page = 1, size = 40) =>
   request<Page<Unit>>(`/api/app/chapters/${chapterId}/units?page=${page}&size=${size}`)
 
-/** 按章全文（FR-824）：本章及全部下级章，先序连续返回；单元带所属章名，供正文插小节标题 */
+/** 按章全文（FR-210）：本章及全部下级章，先序连续返回；单元带所属章名，供正文插小节标题 */
 export interface ChapterUnits {
   bookId: string
   chapterId: string
