@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 4094af6425d48d07 -->
+<!-- SOURCE_HASH: 6a0df7f71a2f98d0 -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 57 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 58 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -431,6 +431,42 @@
 | `idempotent` | boolean | `true` 表示同书同一份文件已提交过，未新建任务 |
 | `source` | string | `申请`／`手工上传` |
 | `sameAsApplication` | boolean\|null | 与申请原文是否同一份；未传 `applicationId` 时为 `null` |
+<!-- HAND:END -->
+
+### `GET /api/admin/import-tasks?status=&bookId=&page=&size=`
+
+任务列表，按创建时间倒序；`status`／`bookId` 可空不筛，`bookName` 左连 `book` 取（v0.49）
+
+- **覆盖需求**：`FR-803`
+
+<!-- HAND:BEGIN GET /api/admin/import-tasks?status=&bookId=&page=&size= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | string | 否 | `排队`／`解析中`／`切分中`／`标注中`／`质检中`／`已完成`／`失败`／`已取消`；空＝全部，其它值 `1001` |
+| `bookId` | string | 否 | 只看某本书的任务 |
+| `page` | int | 否 | 默认 1；小于 1 返 `1002` |
+| `size` | int | 否 | 默认 20、上限 100；小于 1 或大于 100 返 `1002` |
+
+#### 响应 `data`
+
+分页外壳 `{list,total,page,size}`；排序 `createdAt DESC, taskId DESC`；页码越界返回空 `list` 与真实 `total`。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `taskId` | string | 任务号 |
+| `bookId` | string | 书目 id |
+| `bookName` | string\|null | 书名；书目已删为 `null` |
+| `status` | string | 任务状态（八值之一） |
+| `stage` | string\|null | 当前环节；失败时为失败环节 |
+| `errorKind` | string\|null | 失败类别 |
+| `source` | string | `申请`／`手工上传` |
+| `applicationId` | string\|null | 来源申请 |
+| `fileName` | string\|null | 原文件名 |
+| `progressDone`／`progressTotal` | int | 进度计数；`progressTotal=0` 按不确定态渲染 |
+| `attemptCount` | int | 重试次数 |
+| `createdAt`／`startedAt`／`finishedAt` | string\|null | 带时区 ISO-8601 |
 <!-- HAND:END -->
 
 ### `GET /api/admin/import-tasks/{id}`

@@ -221,6 +221,26 @@ export type TaskStatus =
   | '已完成'
   | '失败'
   | '已取消'
+
+/** 任务列表行（v0.49 新增列表接口）：只带列表页要展示的字段，`bookName` 由后端左连 book 取 */
+export interface ImportTaskRow {
+  taskId: string
+  bookId: string
+  bookName: string | null
+  status: TaskStatus
+  stage: string | null
+  errorKind: ErrorKind | null
+  source: ImportSource
+  applicationId: string | null
+  fileName: string | null
+  progressDone: number
+  progressTotal: number
+  attemptCount: number
+  createdAt: string | null
+  startedAt: string | null
+  finishedAt: string | null
+}
+
 export type ErrorKind =
   | '质检缺项'
   | '业务校验'
@@ -289,6 +309,18 @@ export function createImportTask(bookId: string, file: File, applicationId?: str
     method: 'POST',
     body: form,
     timeoutMs: 60_000
+  })
+}
+
+/** 3.3.2 任务列表（v0.49）：按创建时间倒序，`status`／`bookId` 可空不筛 */
+export function listImportTasks(
+  query: { status?: TaskStatus | ''; bookId?: string; page?: number; size?: number } = {}
+) {
+  return http.get<Page<ImportTaskRow>>('/admin/import-tasks', {
+    status: query.status || undefined,
+    bookId: query.bookId || undefined,
+    page: query.page ?? 1,
+    size: query.size ?? 20
   })
 }
 

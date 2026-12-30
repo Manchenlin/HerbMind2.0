@@ -280,6 +280,37 @@ class ImportApiTest {
         assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isEqualTo(18);
     }
 
+    @Test
+    @DisplayName("任务列表：按书筛出已完成任务，带书名与进度；非法状态 1001、分页越界 1002")
+    void listTasks() throws Exception {
+        String bookId = createBook();
+        String taskId = data(upload(bookId, "mini-book.txt", miniBook())).path("taskId").asText();
+
+        JsonNode page = data(mockMvc.perform(get("/api/admin/import-tasks")
+                        .param("bookId", bookId).param("status", "已完成")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn());
+
+        assertThat(page.path("total").asInt()).isEqualTo(1);
+        JsonNode first = page.path("list").get(0);
+        assertThat(first.path("taskId").asText()).isEqualTo(taskId);
+        assertThat(first.path("bookName").asText()).isEqualTo(BOOK_NAME);
+        assertThat(first.path("source").asText()).isEqualTo("手工上传");
+        assertThat(first.path("status").asText()).isEqualTo("已完成");
+        assertThat(first.has("progressDone")).isTrue();
+        assertThat(first.path("createdAt").asText()).isNotBlank();
+
+        assertThat(code(mockMvc.perform(get("/api/admin/import-tasks").param("status", "不存在")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andReturn())).isEqualTo(1001);
+        assertThat(code(mockMvc.perform(get("/api/admin/import-tasks").param("page", "0")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andReturn())).isEqualTo(1002);
+        assertThat(code(mockMvc.perform(get("/api/admin/import-tasks").param("size", "101")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andReturn())).isEqualTo(1002);
+    }
+
     private JsonNode report(String taskId) throws Exception {
         return data(mockMvc.perform(get("/api/admin/import-tasks/{id}/report", taskId)
                         .header("Authorization", "Bearer " + adminToken()))

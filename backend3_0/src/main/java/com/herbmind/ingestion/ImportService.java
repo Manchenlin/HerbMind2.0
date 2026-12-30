@@ -2,6 +2,7 @@ package com.herbmind.ingestion;
 
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
+import com.herbmind.common.api.PageResult;
 import com.herbmind.governance.ConflictWriter;
 import com.herbmind.ingestion.model.ChapterNode;
 import com.herbmind.ingestion.model.CollisionGroup;
@@ -58,6 +59,10 @@ public class ImportService {
     /** 底本来源（FR-837）：写进任务，报告与列表都按它展示。 */
     public static final String SOURCE_MANUAL = "手工上传";
     public static final String SOURCE_APPLICATION = "申请";
+
+    /** 任务状态的合法取值（列表筛选用），与 docs/05 §10.3 的任务状态机一致。 */
+    private static final java.util.Set<String> TASK_STATUSES = java.util.Set.of(
+            "排队", "解析中", "切分中", "标注中", "质检中", "已完成", "失败", "已取消");
 
     private final ImportRepository repo;
     private final ImportPipeline pipeline;
@@ -325,6 +330,44 @@ public class ImportService {
     public void timeout(ImportRepository.TaskRow task) {
         repo.requestCancel(task.id());
         repo.failTask(task.id(), task.stage() == null ? "执行" : task.stage(), "超时");
+    }
+
+    /** 任务列表（v0.49）：管理端「任务详情」页的列表数据源，按创建时间倒序；查询本身不写审计。 */
+    public PageResult<Map<String, Object>> listTasks(String status, String bookId, int page, int size) {
+        if (page < 1 || size < 1 || size > PageResult.MAX_SIZE) {
+            throw new BizException(ErrorCode.PAGE_OUT_OF_RANGE, "分页参数越界：page 从 1 起，size 在 1～100 之间");
+        }
+        String selected = status == null || status.isBlank() ? null : status.strip();
+        if (selected != null && !TASK_STATUSES.contains(selected)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "任务状态不合法：" + selected);
+        }
+        String book = bookId == null || bookId.isBlank() ? null : bookId.strip();
+        long total = repo.countTasks(selected, book);
+        int offset = (page - 1) * size;
+        if (offset >= total) {
+            return PageResult.empty(page, size);
+        }
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (ImportRepository.TaskListRow row : repo.findTasks(selected, book, size, offset)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("taskId", row.id());
+            item.put("bookId", row.bookId());
+            item.put("bookName", row.bookName());
+            item.put("status", row.status());
+            item.put("stage", row.stage());
+            item.put("errorKind", row.errorKind());
+            item.put("source", row.source());
+            item.put("applicationId", row.applicationId());
+            item.put("fileName", row.fileName());
+            item.put("progressDone", row.progressDone());
+            item.put("progressTotal", row.progressTotal());
+            item.put("attemptCount", row.attemptCount());
+            item.put("createdAt", row.createdAt());
+            item.put("startedAt", row.startedAt());
+            item.put("finishedAt", row.finishedAt());
+            list.add(item);
+        }
+        return PageResult.of(list, total, page, size);
     }
 
     /** 导入报告：库内计数 + 存储的六项门禁计数，口径见 FR-118 与 docs/08 §6.3。 */

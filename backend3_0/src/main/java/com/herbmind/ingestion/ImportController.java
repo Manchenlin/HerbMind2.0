@@ -52,6 +52,16 @@ public class ImportController {
         return ApiResponse.ok(data);
     }
 
+    /** 任务列表（v0.49）：管理端「任务详情」页的列表，按创建时间倒序；`status`／`bookId` 可空不筛。 */
+    @GetMapping
+    public ApiResponse<PageResult<Map<String, Object>>> list(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String bookId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(service.listTasks(status, bookId, page, size));
+    }
+
     @GetMapping("/{id}")
     public ApiResponse<Map<String, Object>> get(@PathVariable String id) {
         ImportRepository.TaskRow task = service.task(id);

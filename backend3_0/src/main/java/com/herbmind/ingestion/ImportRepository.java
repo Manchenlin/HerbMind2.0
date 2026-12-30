@@ -72,6 +72,64 @@ public class ImportRepository {
         return rows.stream().findFirst();
     }
 
+    /** 任务列表行：只带列表页要展示的字段，并左连 `book` 取书名（列表不拉整行大字段）。 */
+    public record TaskListRow(String id, String bookId, String bookName, String status, String stage,
+                              String errorKind, String source, String applicationId, String fileName,
+                              int progressDone, int progressTotal, int attemptCount,
+                              OffsetDateTime createdAt, OffsetDateTime startedAt,
+                              OffsetDateTime finishedAt) {
+    }
+
+    /** 任务列表（v0.49）：按创建时间倒序，`status`／`bookId` 可空表示不筛。 */
+    public List<TaskListRow> findTasks(String status, String bookId, int limit, int offset) {
+        List<Object> args = new java.util.ArrayList<>();
+        String where = taskFilter(status, bookId, args);
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query("SELECT t.id, t.book_id, b.name AS book_name, t.status, t.stage, t.error_kind,"
+                        + " t.source, t.application_id, t.file_name, t.progress_done, t.progress_total,"
+                        + " t.attempt_count, t.created_at, t.started_at, t.finished_at"
+                        + " FROM import_task t LEFT JOIN book b ON b.id = t.book_id"
+                        + where + " ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?",
+                (rs, i) -> new TaskListRow(
+                        rs.getString("id"),
+                        rs.getString("book_id"),
+                        rs.getString("book_name"),
+                        rs.getString("status"),
+                        rs.getString("stage"),
+                        rs.getString("error_kind"),
+                        rs.getString("source"),
+                        rs.getString("application_id"),
+                        rs.getString("file_name"),
+                        rs.getInt("progress_done"),
+                        rs.getInt("progress_total"),
+                        rs.getInt("attempt_count"),
+                        rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("started_at", OffsetDateTime.class),
+                        rs.getObject("finished_at", OffsetDateTime.class)),
+                args.toArray());
+    }
+
+    public long countTasks(String status, String bookId) {
+        List<Object> args = new java.util.ArrayList<>();
+        String where = taskFilter(status, bookId, args);
+        Long n = jdbc.queryForObject("SELECT count(*) FROM import_task t" + where, Long.class, args.toArray());
+        return n == null ? 0L : n;
+    }
+
+    private static String taskFilter(String status, String bookId, List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (status != null && !status.isBlank()) {
+            where.append(" AND t.status = ?");
+            args.add(status);
+        }
+        if (bookId != null && !bookId.isBlank()) {
+            where.append(" AND t.book_id = ?");
+            args.add(bookId);
+        }
+        return where.toString();
+    }
+
     private static TaskRow mapTask(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new TaskRow(
                 rs.getString("id"),
