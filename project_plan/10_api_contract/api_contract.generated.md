@@ -4,7 +4,7 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 6a0df7f71a2f98d0 -->
+<!-- SOURCE_HASH: cc65ff1824281402 -->
 
 ## 事实源与权威边界
 
@@ -288,7 +288,7 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `list` | array | 申请项，字段同提交响应的 `data`，另含 `applicantId` |
+| `list` | array | 申请项，字段同提交响应的 `data`，另含 `applicantId` 与 `bookId`（v0.50：通过后建出的书目，未通过为 `null`，供页面按书查最近一次导入任务） |
 <!-- HAND:END -->
 
 ### `GET /api/admin/book-applications/{id}/file`
@@ -1451,5 +1451,6 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-30 | 随 `docs/05` v0.50 重生成：端点与方法数不变（54 项／58 个方法），`GET /api/admin/book-applications` 响应元素补 `bookId`（D-099，供申请详情按书查最近一次导入任务）。 |
 | 2026-12-30 | 随 `docs/05` v0.47 重生成：申请提交改 `multipart` 并补 `file`，新增申请原文下载两处与 `POST /api/admin/book-applications/{id}/import`；`approve`／`reject` 补 `manualConfirm`、`approve` 补 `importNow`；`import-tasks` 补 `applicationId` 与来源字段。方法数 54→57。 |
 | 2026-11-26 | 首次生成。骨架来自 `docs/05` v0.10 §10.3 与边表（82 条需求），手写字段区留空待补。 |
