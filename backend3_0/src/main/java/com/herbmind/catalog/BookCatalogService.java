@@ -361,6 +361,9 @@ public class BookCatalogService {
         data.put("applicationId", row.id());
         if (includeApplicant) {
             data.put("applicantId", row.applicantId());
+            // 管理端要按书查导入任务（FR-839）：学习者的"我的申请"不需要，只有队列多这一次查询。
+            data.put("bookId", repo.findBookByApplication(row.id())
+                    .map(BookApplicationRepository.BookRow::id).orElse(null));
         }
         data.put("title", row.title());
         data.put("author", row.author());

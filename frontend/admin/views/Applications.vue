@@ -159,8 +159,47 @@
     </div>
     <div v-if="detail.status === '通过'" class="sect">
       <h4>导入</h4>
-      <div class="small muted">
-        审核已通过。默认用申请携带的书籍原文导入；也可以用自己的文件，申请原文不会被覆盖或删除。
+      <div v-if="taskLoading" class="small muted">正在读取导入状态…</div>
+      <template v-else-if="latestTask">
+        <div v-if="latestTask.status === '失败'" class="note warn">
+          <span class="i">!</span>
+          <div>
+            <b>审核已通过，导入失败，可重试。</b>
+            <div class="small" style="margin-top: 4px">
+              失败原因：{{ latestTask.errorKind || '未记录' }}。书目仍是「待导入」，申请状态仍是「通过」。
+            </div>
+            <button
+              class="btn sm"
+              type="button"
+              style="margin-top: 6px"
+              :disabled="retrying"
+              @click="retryLatest"
+            >
+              {{ retrying ? '重试中…' : '重试导入' }}
+            </button>
+          </div>
+        </div>
+        <div v-else-if="inFlight(latestTask)" class="small">
+          <span class="badge" :class="toneOf(latestTask.status)">{{ latestTask.status }}</span>
+          <span style="margin-left: 6px">
+            进度 {{ latestTask.progressDone }} / {{ latestTask.progressTotal || '—' }}
+          </span>
+          <div class="muted" style="margin-top: 4px">
+            导入在后台执行，可到「任务详情」页看完整进度。
+          </div>
+        </div>
+        <div v-else-if="latestTask.status === '已完成'" class="small">
+          <span class="badge" :class="toneOf(latestTask.status)">已完成</span>
+          <span style="margin-left: 6px">已入库，学习者可见</span>
+        </div>
+        <div v-else class="small muted">
+          最近一次任务：{{ latestTask.status }}（可重新发起导入）
+        </div>
+      </template>
+      <div v-else class="small muted">还没有导入过这本书。</div>
+
+      <div class="small muted" style="margin-top: 8px">
+        默认用申请携带的书籍原文导入；也可以用自己的文件，申请原文不会被覆盖或删除。
       </div>
       <div class="row wrap" style="margin-top: 8px">
         <button
@@ -278,10 +317,13 @@ import {
   downloadApplicationFile,
   importApplication,
   listApplications,
+  listImportTasks,
   rejectApplication,
+  retryImportTask,
   type ApplicationStatus,
   type BookApplication,
-  type CheckStatus
+  type CheckStatus,
+  type ImportTaskRow
 } from '../api/admin'
 import { ApiError, ERR } from '../api/client'
 import { fmtAgo, fmtTime, toneOf } from '../lib/format'
@@ -311,6 +353,9 @@ const importNow = ref(false)
 const submitting = ref(false)
 const importing = ref(false)
 const ownFileInput = ref<HTMLInputElement | null>(null)
+const latestTask = ref<ImportTaskRow | null>(null)
+const taskLoading = ref(false)
+const retrying = ref(false)
 
 async function load() {
   loading.value = true
@@ -337,6 +382,45 @@ function switchStatus(v: ApplicationStatus | '') {
 
 function openDetail(a: BookApplication) {
   detail.value = a
+  void loadLatestTask(a)
+}
+
+/**
+ * 已通过的申请要能看到"到底导没导进去"（FR-839）：
+ * 导入失败不回滚审核（BR-A7），失败与重试必须显式给出，否则管理员看到「通过」却不知道书里没内容。
+ */
+async function loadLatestTask(a: BookApplication) {
+  latestTask.value = null
+  if (a.status !== '通过' || !a.bookId) return
+  taskLoading.value = true
+  try {
+    const page = await listImportTasks({ bookId: a.bookId, size: 1 })
+    latestTask.value = page.list[0] || null
+  } catch {
+    // 读不到任务不影响看申请本身：按"尚未导入"处理，下方仍可发起导入
+    latestTask.value = null
+  } finally {
+    taskLoading.value = false
+  }
+}
+
+function inFlight(t: ImportTaskRow): boolean {
+  return t.status === '排队' || t.status.endsWith('中')
+}
+
+async function retryLatest() {
+  const task = latestTask.value
+  if (!task) return
+  retrying.value = true
+  try {
+    const res = await retryImportTask(task.taskId)
+    toastOk(`已重新提交导入：${res.taskId.slice(0, 8)}（${res.status}）`)
+    if (detail.value) await loadLatestTask(detail.value)
+  } catch (e) {
+    toastErr((e as ApiError).message)
+  } finally {
+    retrying.value = false
+  }
 }
 
 function openApprove(a: BookApplication) {
@@ -432,6 +516,7 @@ async function importWithFile(a: BookApplication, file?: File) {
     const same = res.sameAsApplication === true ? '；该文件与申请原文一致' : ''
     toastOk(res.idempotent ? `已存在相同任务：${res.taskId.slice(0, 8)}` : `导入已受理：${res.taskId.slice(0, 8)}（${res.status}）${same}`)
     await load()
+    if (detail.value) await loadLatestTask(detail.value)
   } catch (e) {
     toastErr((e as ApiError).message)
   } finally {

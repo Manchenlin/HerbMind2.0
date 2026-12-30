@@ -74,6 +74,8 @@ export type CheckStatus = '待检' | '通过' | '拦截'
 export interface BookApplication {
   applicationId: string
   applicantId?: string
+  /** 通过后建出的书目；未通过或读取不到时为 null。用它查最近一次导入任务（FR-839） */
+  bookId?: string | null
   title: string
   author: string
   dynasty: string | null
