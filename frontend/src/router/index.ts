@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { mountPageSeals } from '@/utils/seal'
+import { getToken, isTokenExpired } from '@/api/v3/client'
 
 /**
  * 完整页面清单（对齐 03 信息架构）。
@@ -301,12 +302,17 @@ const router = createRouter({ history: createWebHistory(), routes })
 // 课程演示：首页属于「某一本书」，没选书就直接回书库
 router.beforeEach((to) => {
   if (to.path === '/login') return true
-  // 书库与 v3 页面走新后端，需要 v3_token
-  if ((to.path === '/' || to.path === '/home' || to.path.startsWith('/v3')) && !localStorage.getItem('v3_token')) {
+  // 书库与 v3 页面走新后端，需要有效 token：存在但已过期视同没有，免得先渲染一屏空数据再报 2001
+  if ((to.path === '/' || to.path === '/home' || to.path.startsWith('/v3')) && !hasUsableToken()) {
     return { path: '/login' }
   }
   return true
 })
+
+function hasUsableToken(): boolean {
+  const token = getToken()
+  return !!token && !isTokenExpired(token)
+}
 
 /* ---------- 顶部细进度条：路由切换时先冲 76%，落地补满再淡出 ----------
    App.vue 里的 #progress 之前声明了样式却没人驱动，这里补上，
