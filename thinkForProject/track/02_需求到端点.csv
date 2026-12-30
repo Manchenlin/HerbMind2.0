@@ -81,3 +81,12 @@ FR-808,api,POST /api/admin/auth/login;POST /api/admin/auth/logout,管理员登�
 FR-901,api,POST /api/app/book-applications;POST /api/app/gaps,提交入库前检测
 FR-902,rule,POST /api/app/book-applications;POST /api/app/gaps,检测不可用时写待检态 + 定时补偿；状态字段承载
 FR-903,api,GET /api/admin/audit-logs,拦截留痕，正文不入库
+FR-809,rule,,药味三层识别是识别规则（精确/别名/剥离炮制前缀），无独立端点；由导入链保证（v1.8 补，D-100）
+FR-810,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,词表外药名照建组成；报告给出药味未匹配数（v1.8 补）
+FR-811,api,GET /api/admin/import-tasks/{id}/review-items?type=&page=,队列第四类 herb，与报告同源（v1.8 补）
+FR-812,api,GET /api/admin/vocab-items?kind=&status=&page=&size=;POST /api/admin/vocab-items/confirm;POST /api/admin/vocab-aliases;POST /api/admin/vocab-items/reject,三个动作＋条目查询；动作写审计与修订号（v1.8 补）
+FR-813,deferred,,重算实体本期未做，登记为延后（v1.8）
+FR-814,api,GET /api/admin/import-tasks/{id}/report,报告补药味匹配率/未匹配数/修订号（v1.8 补）
+FR-815,api,GET /api/admin/import-tasks/{id}/report;GET /api/admin/audit-logs,任务记所用修订号，审计可反查（v1.8 补）
+FR-816,rule,,种子与在线确认写同一份 vocab_item，靠 source 列区分（v1.8 补）
+FR-817,api,POST /api/admin/import-tasks/{id}/collisions/{collisionId}/resolve;GET /api/admin/import-tasks/{id}/review-items?type=&page=,三处置＋挂起队列（v1.8 补）
