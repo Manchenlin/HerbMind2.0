@@ -3,6 +3,7 @@ package com.herbmind.ingestion.entity;
 import com.herbmind.ingestion.model.FormulaDraft;
 import com.herbmind.ingestion.model.HerbToken;
 import com.herbmind.ingestion.model.UnitDraft;
+import com.herbmind.ingestion.parse.CompositionRules;
 import com.herbmind.ingestion.vocab.VocabService;
 import com.herbmind.norm.NormService;
 
@@ -19,7 +20,6 @@ import java.util.Map;
  */
 public class EntityExtractor {
 
-    private static final String COMPOSITION_PREFIX = "组成";
     private static final String SPLIT = "[\\s、，,；;]+";
     /** 未入表药名的长度上限：超过这个长度的多半是整句叙述，不是药名（FR-810 的兜底边界）。 */
     private static final int MAX_UNMATCHED_HERB_LENGTH = 8;
@@ -32,11 +32,17 @@ public class EntityExtractor {
     private final NormService norm;
     private final VocabService vocab;
     private final FormulaCandidateFinder candidateFinder;
+    private final CompositionRules compositions;
 
     public EntityExtractor(NormService norm, VocabService vocab) {
+        this(norm, vocab, CompositionRules.defaults());
+    }
+
+    public EntityExtractor(NormService norm, VocabService vocab, CompositionRules compositions) {
         this.norm = norm;
         this.vocab = vocab;
         this.candidateFinder = new FormulaCandidateFinder(norm);
+        this.compositions = compositions;
     }
 
     /**
@@ -94,15 +100,10 @@ public class EntityExtractor {
             return;
         }
         for (String line : unit.displayText.split("\\R")) {
-            String trimmed = line.strip();
-            if (!trimmed.startsWith(COMPOSITION_PREFIX)) {
+            String body = compositions.body(line);
+            if (body == null) {
                 continue;
             }
-            int colon = Math.max(trimmed.indexOf('：'), trimmed.indexOf(':'));
-            if (colon < 0 || colon == trimmed.length() - 1) {
-                continue;
-            }
-            String body = trimmed.substring(colon + 1).strip();
             for (String token : body.split(SPLIT)) {
                 if (token.isBlank()) {
                     continue;

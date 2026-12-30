@@ -302,7 +302,14 @@ export interface ImportTask {
   applicationId: string | null
   fileName: string | null
   fileSha256: string | null
+  /** 底本格式（FR-821）：md 是主线 */
+  sourceFormat?: SourceFormat
+  /** 原文一致性校验（FR-822）：null = 不适用／未校验 */
+  mdVerified?: boolean | null
+  mdAcknowledged?: boolean
 }
+
+export type SourceFormat = 'md' | 'docx' | 'txt'
 
 export type ImportSource = '申请' | '手工上传'
 
@@ -359,9 +366,10 @@ export function getImportTask(taskId: string) {
 }
 
 /** 3.3.3 重试失败任务（无请求体） */
-export function retryImportTask(taskId: string) {
+export function retryImportTask(taskId: string, acceptMdDiff = false) {
+  const query = acceptMdDiff ? '?acceptMdDiff=true' : ''
   return http.post<{ taskId: string; status: TaskStatus }>(
-    `/admin/import-tasks/${taskId}/retry`,
+    `/admin/import-tasks/${taskId}/retry${query}`,
     undefined,
     180_000
   )
@@ -385,7 +393,17 @@ export interface ImportReport extends ImportTask {
   structureWarning: string | null
   /** 底本是否与申请原文一致（FR-841 ⑤）；null = 无从比较 */
   sameAsApplication: boolean | null
-  /** 七项门禁：切分／结构／性质／实体／出处／碰撞／质检 → 结论文本（不是布尔） */
+  /** 原文一致性校验结果（FR-822）：null = 不适用／未校验，hunks 为差异段 */
+  mdVerified: boolean | null
+  mdAcknowledged: boolean
+  mdDiff: {
+    verified: boolean
+    mdChars: number
+    sourceChars: number
+    truncated: boolean
+    hunks: Array<{ at: number; before: string; md: string; source: string }>
+  } | null
+  /** 八项门禁：切分／原文／结构／性质／实体／出处／碰撞／质检 → 结论文本（不是布尔） */
   gates: Record<string, string>
 }
 

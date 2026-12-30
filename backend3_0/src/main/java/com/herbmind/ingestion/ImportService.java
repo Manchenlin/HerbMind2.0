@@ -1,9 +1,13 @@
 package com.herbmind.ingestion;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
 import com.herbmind.common.api.PageResult;
+import com.herbmind.catalog.ApplicationFileStore;
 import com.herbmind.governance.ConflictWriter;
+import com.herbmind.ingestion.model.Block;
 import com.herbmind.ingestion.model.ChapterNode;
 import com.herbmind.ingestion.model.CollisionGroup;
 import com.herbmind.ingestion.model.FormulaDraft;
@@ -11,7 +15,11 @@ import com.herbmind.ingestion.model.HerbToken;
 import com.herbmind.ingestion.model.ImportDraft;
 import com.herbmind.ingestion.model.UnitDraft;
 import com.herbmind.ingestion.parse.DocxTextExtractor;
+import com.herbmind.ingestion.parse.MdTextParser;
+import com.herbmind.ingestion.parse.SourceFormat;
+import com.herbmind.ingestion.parse.TextParser;
 import com.herbmind.ingestion.split.ChapterTreeBuilder;
+import com.herbmind.ingestion.verify.MdParityChecker;
 import com.herbmind.ingestion.vocab.VocabService;
 import com.herbmind.norm.NormService;
 import com.herbmind.security.AuditLogWriter;
@@ -41,6 +49,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -75,11 +84,15 @@ public class ImportService {
     private final TransactionTemplate tx;
     private final TaskExecutor executor;
     private final Path uploadDir;
+    /** 申请原文的读取口（FR-822）：md 校验要拿申请携带的 docx 抽文本对照。只读，不写申请表。 */
+    private final ApplicationFileStore applicationFiles;
+    private final ObjectMapper json;
 
     public ImportService(ImportRepository repo, ImportPipeline pipeline, VocabService vocab,
                          NormService norm, ConflictWriter conflicts, AuditLogWriter audit,
                          PlatformTransactionManager txManager,
                          @Qualifier("importExecutor") TaskExecutor executor,
+                         ApplicationFileStore applicationFiles, ObjectMapper json,
                          @Value("${herbmind.import.upload-dir:./target/imports}") String uploadDir) {
         this.repo = repo;
         this.pipeline = pipeline;
@@ -89,6 +102,8 @@ public class ImportService {
         this.audit = audit;
         this.tx = new TransactionTemplate(txManager);
         this.executor = executor;
+        this.applicationFiles = applicationFiles;
+        this.json = json;
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath();
     }
 
@@ -163,7 +178,8 @@ public class ImportService {
         }
 
         String taskId = UUID.randomUUID().toString();
-        repo.insertTask(taskId, bookId, key, actorId, source, applicationId, fileName, sha);
+        repo.insertTask(taskId, bookId, key, actorId, source, applicationId, fileName, sha,
+                SourceFormat.ofFileName(fileName).label());
         saveFile(taskId, bytes);
         dispatch(taskId);
         return new ImportResult(taskId, "排队", false, source, sameAsApplication(sha, applicationId));
@@ -176,6 +192,15 @@ public class ImportService {
 
     /** 整批重试：失败或已取消的任务可重试；先清半成品，再用同一份底本重跑（docs/05 §10.3）。 */
     public ImportResult retry(String taskId, String actorId) {
+        return retry(taskId, actorId, false);
+    }
+
+    /**
+     * 重试，并可选地"知悉风险仍导入"（FR-822）。
+     * <p>原文一致性校验不通过时任务会失败并留下差异；管理员看完差异确认可以入库，就用
+     * {@code acceptMdDiff=true} 重跑——只置确认标记，不动底本、不改校验结果，动作本身写审计。
+     */
+    public ImportResult retry(String taskId, String actorId, boolean acceptMdDiff) {
         ImportRepository.TaskRow task = task(taskId);
         if (!"失败".equals(task.status()) && !"已取消".equals(task.status())) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "只有失败或已取消的导入任务可以重试");
@@ -183,6 +208,14 @@ public class ImportService {
         Path file = uploadPath(taskId);
         if (!Files.exists(file)) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "底本文件已清理，无法原地重试，请重新上传");
+        }
+        if (acceptMdDiff) {
+            repo.acknowledgeMdDiff(taskId);
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("bookId", task.bookId());
+            detail.put("mdVerified", task.mdVerified());
+            audit.record(actorId == null ? "system" : actorId, "IMPORT_ACCEPT_MD_DIFF",
+                    "import_task", taskId, "知悉原文差异仍导入", detail);
         }
         conflicts.deleteByBook(task.bookId());
         repo.deleteBookContent(task.bookId());
@@ -248,12 +281,15 @@ public class ImportService {
             repo.failTask(taskId, "解析", "底本文件已清理");
             return;
         }
-        execute(taskId, task.bookId(), book.name(), readFile(file), task.createdBy(),
-                task.attemptCount() > 0 ? "IMPORT_RETRY" : "IMPORT_CREATE");
+        execute(task, book.name(), readFile(file));
     }
 
-    private void execute(String taskId, String bookId, String bookName, byte[] bytes,
-                         String actorId, String auditAction) {
+    private void execute(ImportRepository.TaskRow task, String bookName, byte[] bytes) {
+        String taskId = task.id();
+        String bookId = task.bookId();
+        String actorId = task.createdBy();
+        String auditAction = task.attemptCount() > 0 ? "IMPORT_RETRY" : "IMPORT_CREATE";
+        SourceFormat format = SourceFormat.ofStored(task.sourceFormat());
         String[] stage = {"解析"};
         try {
             if (repo.cancelRequested(taskId)) {
@@ -273,9 +309,15 @@ public class ImportService {
                     return repo.cancelRequested(taskId);
                 }
             };
-            ImportDraft draft = pipeline.run(bookName, extracted.text(), s -> { }, progress);
-            if (!draft.qcMissing.isEmpty()) {
-                throw new QualityGateFailure(draft.qcMissing);
+            ImportDraft draft = pipeline.run(bookName, extracted.text(), format, s -> { }, progress);
+            List<String> missing = new ArrayList<>(draft.qcMissing);
+            // 原文一致性校验（FR-822）：与书名／篇名／目录／出处并列的一项质检门禁。
+            String mdGate = verifyMd(task, format, bookName, extracted.text());
+            if (mdGate != null && !task.mdAcknowledged()) {
+                throw new MdParityFailure(mdGate);
+            }
+            if (!missing.isEmpty()) {
+                throw new QualityGateFailure(missing);
             }
             // 写库前最后一次取消检查：保证"取消"不会留下半本书。
             if (repo.cancelRequested(taskId)) {
@@ -293,6 +335,8 @@ public class ImportService {
             deleteFile(taskId);
         } catch (ImportCancelledException e) {
             cleanupAndCancel(repo.findTask(taskId).orElseThrow());
+        } catch (MdParityFailure e) {
+            repo.failTask(taskId, "质检", "原文校验");
         } catch (QualityGateFailure e) {
             repo.failTask(taskId, "质检", "质检缺项");
         } catch (BizException e) {
@@ -387,6 +431,11 @@ public class ImportService {
         report.put("fileName", task.fileName());
         report.put("fileSha256", task.fileSha256());
         report.put("sameAsApplication", sameAsApplication(task.fileSha256(), task.applicationId()));
+        // 底本格式与原文一致性校验（FR-821、FR-822）：mdVerified 为 null 表示不适用（非 md 或无从比较）。
+        report.put("sourceFormat", task.sourceFormat());
+        report.put("mdVerified", task.mdVerified());
+        report.put("mdAcknowledged", task.mdAcknowledged());
+        report.put("mdDiff", mdDiff(task.mdDiff()));
         report.put("totalUnits", task.totalUnits());
         report.put("dedupCount", task.dedupCount());
         report.put("fragmentCount", task.fragmentCount());
@@ -436,6 +485,7 @@ public class ImportService {
     private Map<String, String> gates(ImportRepository.TaskRow task, String structureWarning) {
         Map<String, String> gates = new LinkedHashMap<>();
         gates.put("切分", task.totalUnits() > 0 ? "通过" : "不通过");
+        gates.put("原文", mdGateLabel(task));
         gates.put("结构", structureWarning == null ? "通过" : "有告警（不阻断）");
         gates.put("性质", task.naturePrefillRate() == null ? "未计算"
                 : task.naturePrefillRate().doubleValue() + "% 已预填，其余待人工确认");
@@ -445,6 +495,33 @@ public class ImportService {
         gates.put("碰撞", task.collisionPendingCount() > 0 ? "有挂起，未确认不入库" : "无");
         gates.put("质检", "已完成".equals(task.status()) ? "通过" : "失败");
         return gates;
+    }
+
+    /** 「原文」这一项的口径（FR-822）：不适用／未校验／通过／有差异，四种说法不能混。 */
+    private String mdGateLabel(ImportRepository.TaskRow task) {
+        if (!SourceFormat.ofStored(task.sourceFormat()).hasExplicitHeadings()) {
+            return "不适用（非 md 底本）";
+        }
+        if (task.mdVerified() == null) {
+            return "未校验（未关联申请原文）";
+        }
+        if (task.mdVerified()) {
+            return "通过（与申请原文一致）";
+        }
+        return task.mdAcknowledged() ? "有差异，已确认仍导入" : "不通过（有差异，未确认）";
+    }
+
+    /** jsonb 原样读回：报告把它当对象返回，前端可直接展开差异段。 */
+    private Object mdDiff(String diffJson) {
+        if (diffJson == null || diffJson.isBlank()) {
+            return null;
+        }
+        try {
+            return json.readTree(diffJson);
+        } catch (JsonProcessingException e) {
+            log.warn("原文差异解析失败", e);
+            return null;
+        }
     }
 
     private List<String> unmatchedFormulas(String bookId) {
@@ -593,12 +670,85 @@ public class ImportService {
         return new DocxTextExtractor.Extracted(new String(bytes, StandardCharsets.UTF_8), 0);
     }
 
+    /**
+     * 原文一致性校验（FR-822）：md 底本 ↔ 申请携带的 docx，只比汉字序列。
+     * <p>比较用的是"解析后的块文本"而不是原始文件：目录行、页码、点线这些两边写法注定不同的东西
+     * 在解析阶段已经剥掉，剩下的差异才是真差异。结果落库，报告里可展开，也供"知悉风险仍导入"判定。
+     *
+     * @return 阻断原因；{@code null} 表示一致，或无从比较（不适用）
+     */
+    private String verifyMd(ImportRepository.TaskRow task, SourceFormat format, String bookName, String mdText) {
+        if (!format.hasExplicitHeadings()) {
+            return null; // docx／txt 是底本本身，不经过转换，不适用
+        }
+        if (task.applicationId() == null) {
+            return null; // 手工上传且未关联申请：没有对照基准，md_verified 留 NULL
+        }
+        Optional<String> path = repo.applicationFilePath(task.applicationId());
+        if (path.isEmpty() || path.get().isBlank()) {
+            return null; // 历史申请未携带原文
+        }
+        String reference;
+        try {
+            reference = textOf(applicationFiles.read(path.get()));
+        } catch (BizException e) {
+            log.warn("原文一致性校验跳过：申请原文不可读 taskId={}", task.id(), e);
+            return null;
+        }
+        MdParityChecker.Result result = MdParityChecker.check(
+                blockText(new MdTextParser().parse(bookName, mdText).blocks()),
+                blockText(new TextParser().parse(bookName, reference).blocks()));
+        repo.recordMdVerification(task.id(), result.verified(), diffJson(result));
+        if (result.verified()) {
+            return null;
+        }
+        MdParityChecker.Hunk first = result.hunks().isEmpty() ? null : result.hunks().get(0);
+        return "原文一致性校验未通过：与申请原文有 " + result.hunks().size() + " 处差异"
+                + (first == null ? "" : "（第 " + first.at() + " 个汉字起）")
+                + (result.truncated() ? "，仅列出前 " + MdParityChecker.MAX_HUNKS + " 处" : "")
+                + "；如确认差异不影响入库，可在导入报告里「知悉风险仍导入」";
+    }
+
+    private String textOf(byte[] bytes) {
+        return DocxTextExtractor.looksLikeDocx(bytes)
+                ? DocxTextExtractor.extract(bytes).text()
+                : new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private String blockText(List<Block> blocks) {
+        StringBuilder text = new StringBuilder();
+        for (Block block : blocks) {
+            if (!text.isEmpty()) {
+                text.append('\n');
+            }
+            text.append(block.text());
+        }
+        return text.toString();
+    }
+
+    private String diffJson(MdParityChecker.Result result) {
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("verified", result.verified());
+        diff.put("mdChars", result.mdChars());
+        diff.put("sourceChars", result.sourceChars());
+        diff.put("truncated", result.truncated());
+        diff.put("hunks", result.hunks());
+        try {
+            return json.writeValueAsString(diff);
+        } catch (JsonProcessingException e) {
+            log.warn("原文差异序列化失败", e);
+            return null;
+        }
+    }
+
+    /** 底本格式白名单：md 是主线（FR-821），docx／txt 保留但标题层级只能靠正则猜。 */
     private void checkFormat(String filename) {
         String name = filename == null ? "" : filename.toLowerCase();
-        if (name.endsWith(".txt") || name.endsWith(".docx")) {
+        if (name.endsWith(".md") || name.endsWith(".markdown")
+                || name.endsWith(".txt") || name.endsWith(".docx")) {
             return;
         }
-        throw new BizException(ErrorCode.PARAM_INVALID, "只接受 docx 或 txt 格式的底本");
+        throw new BizException(ErrorCode.PARAM_INVALID, "只接受 md、docx 或 txt 格式的底本");
     }
 
     private byte[] bytesOf(MultipartFile file) {
@@ -692,6 +842,13 @@ public class ImportService {
         private QualityGateFailure(List<String> items) {
             super(String.join("；", items));
             this.items = items;
+        }
+    }
+
+    /** 原文一致性校验不通过（FR-822）：与"质检缺项"分开记，管理员一眼能看出该返工还是该确认放行。 */
+    private static final class MdParityFailure extends RuntimeException {
+        private MdParityFailure(String message) {
+            super(message);
         }
     }
 }

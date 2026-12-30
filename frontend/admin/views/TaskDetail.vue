@@ -190,6 +190,51 @@
               </div>
             </div>
 
+            <section v-if="report.sourceFormat === 'md'" class="card" style="margin-top: 16px">
+              <div class="card-h">
+                <h2>原文一致性（md ↔ 申请原文）</h2>
+                <span class="sub">只比汉字序列，标点与 # 号不算差异</span>
+              </div>
+              <div class="mdline">
+                <span class="badge" :class="mdTone">{{ mdLabel }}</span>
+                <span v-if="report.mdDiff" class="small muted">
+                  md {{ report.mdDiff.mdChars }} 字 · 原文 {{ report.mdDiff.sourceChars }} 字
+                </span>
+              </div>
+              <details v-if="report.mdDiff && report.mdDiff.hunks.length" class="diffs" open>
+                <summary>差异 {{ report.mdDiff.hunks.length }} 处</summary>
+                <div v-for="(h, i) in report.mdDiff.hunks" :key="i" class="diff">
+                  <div class="d-at">第 {{ h.at }} 个汉字起</div>
+                  <div v-if="h.before" class="d-ctx">…{{ h.before }}</div>
+                  <div class="d-row"><span class="d-k">md</span><span class="d-v">{{ h.md || '（缺）' }}</span></div>
+                  <div class="d-row"><span class="d-k">原文</span><span class="d-v">{{ h.source || '（缺）' }}</span></div>
+                </div>
+                <div v-if="report.mdDiff.truncated" class="small muted mt">差异较多，只列出前 10 处。</div>
+              </details>
+              <div class="note mt" :class="canAcceptMd ? 'warn' : ''">
+                <span class="i">{{ canAcceptMd ? '!' : 'i' }}</span>
+                <div>
+                  <template v-if="report.mdVerified === true">
+                    转换后的 md 与申请原文逐字一致（只比汉字），可以放心入库。
+                  </template>
+                  <template v-else-if="report.mdVerified === null">
+                    未做一致性校验：底本未关联申请原文，或该申请没有携带原文，无从比较。
+                  </template>
+                  <template v-else>
+                    差异不影响入库时可「知悉风险仍导入」：不重传底本，只置确认标记后重跑，动作写审计。
+                    <button
+                      v-if="canAcceptMd"
+                      class="btn sm"
+                      type="button"
+                      style="margin-left: 8px"
+                      :disabled="accepting"
+                      @click="acceptOpen = true"
+                    >知悉风险仍导入</button>
+                  </template>
+                </div>
+              </div>
+            </section>
+
             <section class="card">
               <div class="card-h">
                 <h2>性质分布</h2>
@@ -577,6 +622,30 @@
     </template>
   </Modal>
 
+  <!-- 知悉原文差异仍导入 -->
+  <Modal v-if="acceptOpen" title="知悉风险仍导入" width="520px" @close="acceptOpen = false">
+    <div class="note warn">
+      <span class="i">!</span>
+      <div>
+        转换后的 md 与申请原文有
+        <b>{{ report?.mdDiff?.hunks?.length ?? 0 }}</b> 处汉字差异。
+        确认这些差异不影响入库后再继续——底本不会重传，只置确认标记后重跑，本次动作记入审计。
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>任务</dt>
+      <dd class="mono">{{ task?.taskId }}</dd>
+      <dt>md 字数 / 原文字数</dt>
+      <dd>{{ report?.mdDiff?.mdChars ?? '—' }} / {{ report?.mdDiff?.sourceChars ?? '—' }}</dd>
+    </dl>
+    <template #footer>
+      <button class="btn" type="button" @click="acceptOpen = false">取消</button>
+      <button class="btn primary" type="button" :disabled="accepting" @click="doAcceptMd">
+        {{ accepting ? '提交中…' : '确认并导入' }}
+      </button>
+    </template>
+  </Modal>
+
   <!-- 重试确认 -->
   <Modal v-if="retryOpen" title="重试导入" width="520px" @close="retryOpen = false">
     <div class="note warn">
@@ -667,6 +736,27 @@ const reportError = ref('')
 const retrying = ref(false)
 const retryOpen = ref(false)
 const cancelling = ref(false)
+
+/* 原文一致性校验（FR-822）：差异可展开，确认后仍可导入 */
+const accepting = ref(false)
+const acceptOpen = ref(false)
+const canAcceptMd = computed(
+  () => report.value?.mdVerified === false && !report.value?.mdAcknowledged
+)
+const mdLabel = computed(() => {
+  const r = report.value
+  if (!r) return '—'
+  if (r.mdVerified === true) return '一致'
+  if (r.mdVerified === null) return '未校验'
+  return r.mdAcknowledged ? '有差异，已确认' : '有差异'
+})
+const mdTone = computed(() => {
+  const r = report.value
+  if (!r) return 'line'
+  if (r.mdVerified === true) return 'ok'
+  if (r.mdVerified === null) return 'warn'
+  return r.mdAcknowledged ? 'warn' : 'err'
+})
 
 /* 执行中：排队或"…中"都算运行中（FR-851／855） */
 const isRunning = computed(
@@ -994,6 +1084,22 @@ async function doRetry() {
     toastErr(err.code === ERR.BAD_STATE ? `不能重试：${err.message}` : err.message)
   } finally {
     retrying.value = false
+  }
+}
+
+/** 知悉原文差异仍导入（FR-822）：只置确认标记后重跑，底本不重传 */
+async function doAcceptMd() {
+  accepting.value = true
+  try {
+    await retryImportTask(taskId.id, true)
+    toastOk('已确认差异，重新排队')
+    acceptOpen.value = false
+    await reloadAll()
+  } catch (e) {
+    const err = e as ApiError
+    toastErr(err.code === ERR.BAD_STATE ? `不能重试：${err.message}` : err.message)
+  } finally {
+    accepting.value = false
   }
 }
 

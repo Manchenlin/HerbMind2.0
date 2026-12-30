@@ -25,13 +25,19 @@ public class TextParser {
     private static final String PUNCT = "。，、；：！？“”‘’（）《》〈〉【】〔〕…—·～!?,.;:()[]{}<>\"'`|-〃々";
 
     private final HeadingRules headings;
+    private final CompositionRules compositions;
 
     public TextParser() {
-        this(HeadingRules.loadFromClasspath("chapter/heading_rules.csv"));
+        this(HeadingRules.loadFromClasspath("chapter/heading_rules.csv"), CompositionRules.defaults());
     }
 
     public TextParser(HeadingRules headings) {
+        this(headings, CompositionRules.defaults());
+    }
+
+    public TextParser(HeadingRules headings, CompositionRules compositions) {
         this.headings = headings;
+        this.compositions = compositions;
     }
 
     public ParseResult parse(String bookName, String content) {
@@ -67,7 +73,7 @@ public class TextParser {
                 blocks.add(Block.heading(line, level));
                 continue;
             }
-            if (isComposition(line)) {
+            if (compositions.matches(line)) {
                 blocks.add(Block.composition(line));
                 continue;
             }
@@ -88,12 +94,8 @@ public class TextParser {
         return "目录".equals(line.replaceAll("\\s", ""));
     }
 
-    private boolean isComposition(String line) {
-        return line.startsWith("组成：") || line.startsWith("组成:");
-    }
-
-    /** 碎片：纯页码、纯标点、单字残段。不入库，但计入清洗数（IP-02）。 */
-    private boolean isFragment(String line) {
+    /** 碎片：纯页码、纯标点、单字残段。不入库，但计入清洗数（IP-02）。md 解析共用同一条口径。 */
+    static boolean isFragment(String line) {
         if (PAGE_NO.matcher(line).matches()) {
             return true;
         }

@@ -8,6 +8,8 @@ import com.herbmind.ingestion.model.ImportDraft;
 import com.herbmind.ingestion.model.ParseResult;
 import com.herbmind.ingestion.model.UnitDraft;
 import com.herbmind.ingestion.nature.NaturePrefill;
+import com.herbmind.ingestion.parse.MdTextParser;
+import com.herbmind.ingestion.parse.SourceFormat;
 import com.herbmind.ingestion.parse.TextParser;
 import com.herbmind.ingestion.split.ChapterTreeBuilder;
 import com.herbmind.ingestion.vocab.VocabService;
@@ -46,6 +48,7 @@ public class ImportPipeline {
     private static final Pattern CITATION = Pattern.compile("《([^》]{1,60})》");
 
     private final TextParser parser = new TextParser();
+    private final MdTextParser mdParser = new MdTextParser();
     private final ChapterTreeBuilder treeBuilder = new ChapterTreeBuilder();
     private final NaturePrefill nature;
     private final NormService norm;
@@ -83,7 +86,7 @@ public class ImportPipeline {
      * @param stage 状态机回调，按"解析中→切分中→标注中→质检中"上报；传 {@code null} 表示不关心
      */
     public ImportDraft run(String bookName, String content, Consumer<String> stage) {
-        return run(bookName, content, stage, null);
+        return run(bookName, content, SourceFormat.TXT, stage, null);
     }
 
     /**
@@ -92,9 +95,20 @@ public class ImportPipeline {
      * 保证不会在写库中途强行中断（写库在事务里，由调用方在提交前判定）。
      */
     public ImportDraft run(String bookName, String content, Consumer<String> stage, Progress progress) {
+        return run(bookName, content, SourceFormat.TXT, stage, progress);
+    }
+
+    /**
+     * 按底本格式选解析器（FR-821）：md 的标题层级由 {@code #} 个数给出，其余格式仍走正则判定表。
+     * <p>解析之后的所有步骤与格式无关——这正是把转换放在"进系统之前"的好处。
+     */
+    public ImportDraft run(String bookName, String content, SourceFormat format,
+                           Consumer<String> stage, Progress progress) {
         report(stage, "解析中");
         tick(progress, "解析中", 0, 1);
-        ParseResult parsed = parser.parse(bookName, content);
+        ParseResult parsed = format == SourceFormat.MD
+                ? mdParser.parse(bookName, content)
+                : parser.parse(bookName, content);
 
         report(stage, "切分中");
         List<ChapterNode> roots = treeBuilder.build(parsed.blocks());

@@ -112,7 +112,7 @@
         >
           <div class="ic">⬆</div>
           <div class="d1">拖拽底本到此处，或点击选择文件</div>
-          <div class="d2">支持 .docx / .txt，单文件 ≤ 50MB</div>
+          <div class="d2">支持 .md（推荐）/ .docx / .txt，单文件 ≤ 50MB</div>
         </div>
 
         <div v-else class="file-picked mb">
@@ -126,7 +126,7 @@
           <button class="btn sm" type="button" :disabled="submitting" @click="clearFile">换一个</button>
         </div>
 
-        <input ref="fileInput" type="file" accept=".docx,.txt" style="display: none" @change="onPick" />
+        <input ref="fileInput" type="file" accept=".md,.markdown,.docx,.txt" style="display: none" @change="onPick" />
 
         <div v-if="submitting" style="margin-top: 4px">
           <div class="row" style="justify-content: space-between; margin-bottom: 6px">
@@ -174,8 +174,8 @@
       <div class="card">
         <h3 style="font-size: 14px; margin: 0 0 10px">导入会跑什么</h3>
         <div class="small" style="display: grid; gap: 7px; color: var(--ink-2)">
-          <div>① 解析 docx / txt → 切分单元</div>
-          <div>② 建章节树（标题规则表）</div>
+          <div>① 解析 md / docx / txt → 切分单元</div>
+          <div>② 建章节树（md 由 # 定级；docx 走标题规则表）</div>
           <div>③ 性质预标（原文 / 注释 / 论述 / 医案）</div>
           <div>④ 实体抽取（方名、药味，依赖词表）</div>
           <div>⑤ 出处回填、碰撞检测</div>
@@ -313,8 +313,9 @@ async function createBook() {
 
 function accept(f: File) {
   const lower = f.name.toLowerCase()
-  if (!lower.endsWith('.docx') && !lower.endsWith('.txt')) {
-    toastErr('只支持 .docx 或 .txt')
+  if (!lower.endsWith('.md') && !lower.endsWith('.markdown')
+    && !lower.endsWith('.docx') && !lower.endsWith('.txt')) {
+    toastErr('只支持 .md / .docx / .txt')
     return
   }
   if (f.size > MAX) {
@@ -386,7 +387,7 @@ async function submit() {
     if (err.code === ERR.BAD_STATE) {
       errorHint.value = '书已入库 / 已有导入任务 / 质检未通过。质检未通过时 msg 会带缺项，先修底本再新建书目重导。'
     } else if (err.code === ERR.PARAM) {
-      errorHint.value = '检查文件格式（.docx/.txt）、是否为空、是否超过 50MB。'
+      errorHint.value = '检查文件格式（.md/.docx/.txt）、是否为空、是否超过 50MB。'
     } else if (err.code === ERR.NOT_FOUND) {
       errorHint.value = '书目已被删除，刷新列表后重选。'
     } else if (err.code === ERR.INTERNAL) {

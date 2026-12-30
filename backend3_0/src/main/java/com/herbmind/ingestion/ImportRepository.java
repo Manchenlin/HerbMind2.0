@@ -36,7 +36,8 @@ public class ImportRepository {
                     + " nature_prefill_rate, vocab_match_rate, collision_pending_count,"
                     + " error_kind, idempotency_key, progress_done, progress_total, heartbeat_at,"
                     + " cancel_requested, attempt_count, created_by, created_at, started_at, finished_at,"
-                    + " source, application_id, file_name, file_sha256";
+                    + " source, application_id, file_name, file_sha256,"
+                    + " source_format, md_verified, md_acknowledged, md_diff";
 
     public record BookRow(String id, String name, String status) {
     }
@@ -48,7 +49,8 @@ public class ImportRepository {
                           int progressDone, int progressTotal, OffsetDateTime heartbeatAt,
                           boolean cancelRequested, int attemptCount, String createdBy,
                           OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt,
-                          String source, String applicationId, String fileName, String fileSha256) {
+                          String source, String applicationId, String fileName, String fileSha256,
+                          String sourceFormat, Boolean mdVerified, boolean mdAcknowledged, String mdDiff) {
     }
 
     public Optional<BookRow> findBook(String id) {
@@ -161,15 +163,42 @@ public class ImportRepository {
                 rs.getString("source"),
                 rs.getString("application_id"),
                 rs.getString("file_name"),
-                rs.getString("file_sha256"));
+                rs.getString("file_sha256"),
+                rs.getString("source_format"),
+                (Boolean) rs.getObject("md_verified"),
+                rs.getBoolean("md_acknowledged"),
+                rs.getString("md_diff"));
     }
 
     public void insertTask(String id, String bookId, String idempotencyKey, String createdBy,
-                           String source, String applicationId, String fileName, String fileSha256) {
+                           String source, String applicationId, String fileName, String fileSha256,
+                           String sourceFormat) {
         jdbc.update("INSERT INTO import_task (id, book_id, status, idempotency_key, created_by,"
-                        + " source, application_id, file_name, file_sha256)"
-                        + " VALUES (?, ?, '排队', ?, ?, ?, ?, ?, ?)",
-                id, bookId, idempotencyKey, createdBy, source, applicationId, fileName, fileSha256);
+                        + " source, application_id, file_name, file_sha256, source_format)"
+                        + " VALUES (?, ?, '排队', ?, ?, ?, ?, ?, ?, ?)",
+                id, bookId, idempotencyKey, createdBy, source, applicationId, fileName, fileSha256,
+                sourceFormat);
+    }
+
+    /** 申请原文的落盘相对路径（只读）：md 校验要拿它取 docx 对照文本（FR-822）。 */
+    public Optional<String> applicationFilePath(String applicationId) {
+        List<String> rows = jdbc.queryForList(
+                "SELECT file_path FROM book_application WHERE id = ?", String.class, applicationId);
+        return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
+    }
+
+    /**
+     * 记下原文一致性校验结果（FR-822）。
+     * <p>单独写、不进主事务：校验不通过时整批会回滚，但报告仍要能看到差异整在哪里。
+     */
+    public void recordMdVerification(String taskId, Boolean verified, String diffJson) {
+        jdbc.update("UPDATE import_task SET md_verified = ?, md_diff = ?::jsonb WHERE id = ?",
+                verified, diffJson, taskId);
+    }
+
+    /** 「知悉风险仍导入」（FR-822）：置确认标记后重跑，校验不再阻断。 */
+    public void acknowledgeMdDiff(String taskId) {
+        jdbc.update("UPDATE import_task SET md_acknowledged = true WHERE id = ?", taskId);
     }
 
     /**
@@ -275,11 +304,12 @@ public class ImportRepository {
     }
 
     public void resetTask(String taskId) {
+        // md 校验结果随重跑重算，但"知悉风险仍导入"的确认要留着，否则重跑又会被同一处差异挡住。
         jdbc.update("UPDATE import_task SET status = '排队', stage = NULL, started_at = NULL,"
                 + " finished_at = NULL, total_units = 0, dedup_count = 0, fragment_count = 0, table_count = 0,"
                 + " nature_prefill_rate = NULL, vocab_match_rate = NULL, collision_pending_count = 0,"
                 + " error_kind = NULL, progress_done = 0, progress_total = 0, heartbeat_at = NULL,"
-                + " cancel_requested = false WHERE id = ?", taskId);
+                + " cancel_requested = false, md_verified = NULL, md_diff = NULL WHERE id = ?", taskId);
     }
 
     public void updateBookStatus(String bookId, String status) {

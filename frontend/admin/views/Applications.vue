@@ -109,6 +109,33 @@
     </div>
   </section>
 
+  <!-- 转换助手：申请原文 docx → md 的外部 AI 指令（FR-823） -->
+  <section class="card" style="margin-top: 16px">
+    <div class="card-h">
+      <h2>转换助手</h2>
+      <span class="sub">docx → md：只加 # 定级，一个字不改</span>
+    </div>
+    <p class="small" style="margin: 0 0 12px; color: var(--text-2); line-height: 1.7">
+      导入以 md 为主线：Word 底本的标题样式常被清掉，层级只能靠正则猜。把申请原文交给外部 AI 转成 md，
+      再回申请详情点「用自己的文件导入」。系统会逐字核对汉字序列，转换时改没改字一查就知道。
+    </p>
+    <div class="row wrap" style="gap: 10px; align-items: center">
+      <button class="btn sm" type="button" @click="downloadSkillPack">下载采集技能包</button>
+      <span class="small muted">复制指令到</span>
+      <button
+        v-for="p in PLATFORMS"
+        :key="p.key"
+        class="copy-link"
+        type="button"
+        @click="copyPrompt(p)"
+      >复制 {{ p.name }} 指令</button>
+    </div>
+    <div class="small muted" style="margin-top: 10px; line-height: 1.7">
+      指令里写明 md 规矩（只加 #、不改字、组成行单独成行、不要表格与说明文字）。
+      粘贴后把书籍原文附在末尾发送即可；技能包另含一份转换前后的自检清单。
+    </div>
+  </section>
+
   <!-- 详情 -->
   <Modal v-if="detail" title="申请详情" width="620px" @close="detail = null">
     <dl class="kv">
@@ -175,7 +202,7 @@
           用自己的文件导入
         </button>
       </div>
-      <input ref="ownFileInput" type="file" accept=".docx,.txt" style="display: none" @change="onOwnFile" />
+      <input ref="ownFileInput" type="file" accept=".md,.markdown,.docx,.txt" style="display: none" @change="onOwnFile" />
     </div>
     <template #footer>
       <button class="btn" type="button" @click="detail = null">关闭</button>
@@ -285,6 +312,7 @@ import {
 } from '../api/admin'
 import { ApiError, ERR } from '../api/client'
 import { fmtAgo, fmtTime, toneOf } from '../lib/format'
+import { PLATFORMS, SKILL_PACK, promptOf } from '../lib/md-skill'
 import { toastErr, toastOk } from '../lib/toast'
 
 const TABS: { label: string; value: ApplicationStatus | '' }[] = [
@@ -457,6 +485,28 @@ function checkLabel(checkStatus: CheckStatus): string {
 
 function sha8(sha: string | null): string {
   return sha ? sha.slice(0, 8) : '—'
+}
+
+/** 复制某平台的转换指令（FR-823）。剪贴板不可用时退回到选中提示，不静默失败。 */
+async function copyPrompt(platform: (typeof PLATFORMS)[number]) {
+  const text = promptOf(platform)
+  try {
+    await navigator.clipboard.writeText(text)
+    toastOk(`已复制「${platform.name}」转换指令，粘贴到对话框再把原文附在末尾`)
+  } catch {
+    toastErr('浏览器不允许直接写剪贴板，请改用「下载采集技能包」')
+  }
+}
+
+/** 技能包以 Blob 下载，不额外占一个静态文件位，内容与指令同源。 */
+function downloadSkillPack() {
+  const blob = new Blob([SKILL_PACK], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'herbmind-底本转换技能包.md'
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
 function fmtSize(bytes: number | null): string {

@@ -1361,6 +1361,83 @@ table.tbl td .mono {
   color: var(--text);
 }
 
+/* ───────────────── 原文一致性（md 校验，FR-822） ───────────────── */
+
+/* 转换助手的文字链按钮：看起来像链接，实际是按钮（FR-823） */
+.copy-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary-deep);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.copy-link:hover {
+  color: var(--primary);
+}
+
+.mdline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.diffs {
+  border: 1px solid var(--card-line);
+  border-radius: var(--r-sm);
+  background: rgba(240, 248, 255, 0.5);
+  padding: 10px 12px;
+}
+
+.diffs > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--primary-deep);
+}
+
+.diff {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--card-line);
+}
+
+.diff .d-at {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.diff .d-ctx {
+  font-size: 12px;
+  color: var(--text-3);
+  font-family: "Noto Serif SC", serif;
+  word-break: break-all;
+}
+
+.diff .d-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+
+.diff .d-k {
+  color: var(--text-3);
+}
+
+.diff .d-v {
+  font-family: "Noto Serif SC", serif;
+  word-break: break-all;
+  color: var(--text);
+}
+
 /* ───────────────── 弹窗 ───────────────── */
 
 .overlay {

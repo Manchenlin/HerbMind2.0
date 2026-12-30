@@ -75,6 +75,9 @@ public class ImportController {
         data.put("applicationId", task.applicationId());
         data.put("fileName", task.fileName());
         data.put("fileSha256", task.fileSha256());
+        data.put("sourceFormat", task.sourceFormat());
+        data.put("mdVerified", task.mdVerified());
+        data.put("mdAcknowledged", task.mdAcknowledged());
         data.put("totalUnits", task.totalUnits());
         data.put("dedupCount", task.dedupCount());
         data.put("fragmentCount", task.fragmentCount());
@@ -102,10 +105,15 @@ public class ImportController {
         return ApiResponse.ok(data);
     }
 
+    /**
+     * 重试（FR-852）。{@code acceptMdDiff=true} 表示"知悉原文差异仍导入"（FR-822）：
+     * 只置确认标记后重跑，差异本身与校验结果都不改，动作写审计。
+     */
     @PostMapping("/{id}/retry")
     public ApiResponse<Map<String, Object>> retry(@PathVariable String id,
+                                                  @RequestParam(defaultValue = "false") boolean acceptMdDiff,
                                                   @AuthenticationPrincipal AuthPrincipal principal) {
-        ImportService.ImportResult result = service.retry(id, principal.userId());
+        ImportService.ImportResult result = service.retry(id, principal.userId(), acceptMdDiff);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("taskId", result.taskId());
         data.put("status", result.status());
