@@ -1,11 +1,11 @@
 fr_id,coverage,endpoints,note
-FR-101,api,POST /api/app/book-applications,提交申请；字段与"无文件上传入口"在请求体校验
-FR-102,api,GET /api/app/book-applications/mine,状态与驳回理由随记录返回
+FR-101,api,POST /api/app/book-applications,提交申请；字段校验在请求体（v0.47 改 multipart 且书籍原文必填，旧 JSON 入口保留一个版本周期）
+FR-102,api,GET /api/app/book-applications/mine;GET /api/app/book-applications/{id}/file,状态与驳回理由随记录返回；本人可下载申请携带的书籍原文（v0.47）
 FR-103,api,POST /api/admin/import-tasks,负向用例：学习者调用返回 2002，不产生任务
 FR-104,api,POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-applications/{id}/reject;GET /api/admin/books?status=,通过生成书目；判定人与时间留痕；书目列表用于确认生成结果
 FR-105,api,POST /api/admin/book-applications/{id}/approve,缺目录或版本时拒绝并指明缺项
 FR-106,api,POST /api/app/book-applications;GET /api/app/book-applications/mine,多次申请保留历史，旧记录不覆盖
-FR-111,api,POST /api/admin/import-tasks,multipart 只接受 docx/txt；非管理员 2002
+FR-111,api,POST /api/admin/import-tasks;POST /api/admin/book-applications/{id}/import,multipart 只接受 docx/txt；非管理员 2002；从申请直接导入不二次上传（v0.47）
 FR-112,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,去重发生在导入环节，去重数进报告
 FR-113,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,清洗规则可配置，清洗数进报告
 FR-114,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,目录行表不建单元；表格转换数进报告
@@ -71,7 +71,7 @@ FR-704,rule,,数据表不含患者信息字段，建模约束
 FR-705,api,DELETE /api/app/me/learning-records,删除本人学习记录（进度/收藏/笔记/作答/复习五类行，账号保留）；v0.9 补端点，v0.38 修正范围
 FR-706,ui,,PC 端按 §13.2.1 渲染 12 页学习界面；与小程序补充端共用同一套接口（D-070）
 FR-801,rule,,全部 /api/admin/** 前缀统一角色拦截
-FR-802,api,GET /api/admin/book-applications?status=;POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-applications/{id}/reject,队列与处理
+FR-802,api,GET /api/admin/book-applications?status=&includePending=;GET /api/admin/book-applications/{id}/file;POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-applications/{id}/reject,队列与处理（v0.47 增 includePending 与原文下载）
 FR-803,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id};POST /api/admin/import-tasks/{id}/cancel;POST /api/admin/import-tasks/{id}/retry,进度与心跳、失败原因、取消与重试（v0.46 改异步执行，D-096）
 FR-804,api,GET /api/admin/import-tasks/{id}/review-items?type=&page=;PATCH /api/admin/units/{id};POST /api/admin/import-tasks/{id}/sampling;GET /api/admin/import-tasks/{id}/sampling,校对页面 + 抽样页面（v0.9 补抽样）
 FR-805,api,GET /api/admin/gaps?status=&overdue=;GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/gaps/{id};PATCH /api/admin/conflicts/{id},两类分开展示

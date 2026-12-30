@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 347eb97edc48276d -->
+<!-- SOURCE_HASH: 4094af6425d48d07 -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 54 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 57 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -197,26 +197,44 @@
 
 ### `POST /api/app/book-applications`
 
-学习者提交书目申请
+学习者提交书目申请：`multipart`，六字段 + **必填** `file`（书籍原文，仅 `.docx`、≤20MB）；旧 JSON 提交保留一个版本周期（v0.47）
 
 - **覆盖需求**：`FR-101`、`FR-106`、`FR-901`
 - **约束 FR-902**：检测不可用时写待检态 + 定时补偿；状态字段承载
 
 <!-- HAND:BEGIN POST /api/app/book-applications -->
-#### 请求
+#### 请求（`multipart/form-data`）
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `title` | string | 是 | 书名，≤200 |
+| `author` | string | 是 | 作者，≤100 |
+| `dynasty` | string | 否 | 朝代，≤50 |
+| `edition` | string | 是 | 版本，≤200 |
+| `catalog` | string | 是 | 目录 |
+| `purpose` | string | 是 | 用途说明 |
+| `file` | file | 是 | 书籍原文，仅 `.docx`（Word 2007 及以上），≤20MB |
+
+旧 `application/json` 入口（不带 `file`）保留一个版本周期，字段同上。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `applicationId` | string | 申请标识 |
+| `title`／`author`／`dynasty`／`edition`／`catalog`／`purpose` | string | 原样回显 |
+| `status` | string | `待审` |
+| `rejectReason` | string\|null | 驳回理由 |
+| `checkStatus` | string | `待检`／`通过`／`拦截` |
+| `submittedAt`／`reviewedAt` | string\|null | 提交与审核时间 |
+| `fileName`／`fileSize`／`fileSha256`／`fileUploadedAt` | — | 书籍原文四要素；历史申请为 `null` |
+
+错误：`1001` 必填缺失、未选文件、非 `.docx`、超 20MB、容器或加密校验不过；`3003` 内容被拦截。
 <!-- HAND:END -->
 
 ### `GET /api/app/book-applications/mine`
 
-我的申请与状态
+我的申请与状态（含底本文件名、大小与上传时间）
 
 - **覆盖需求**：`FR-102`、`FR-106`
 
@@ -232,27 +250,70 @@
 |---|---|---|
 <!-- HAND:END -->
 
-### `GET /api/admin/book-applications?status=`
+### `GET /api/app/book-applications/{id}/file`
 
-申请队列
+申请人下载本人的书籍原文；仅本人（越权 `2002`），无文件 `3001`（v0.47）
 
-- **覆盖需求**：`FR-802`
+- **覆盖需求**：`FR-102`
 
-<!-- HAND:BEGIN GET /api/admin/book-applications?status= -->
+<!-- HAND:BEGIN GET /api/app/book-applications/{id}/file -->
 #### 请求
 
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
+无请求体。成功时**不走 JSON 外壳**，直接返回二进制流（`Content-Type` 为 docx、`Content-Disposition: attachment` 带 UTF-8 原名）。
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| —（二进制流） | file | 书籍原文正文 |
+
+错误：`2002` 非本人申请；`3001` 申请不存在、未携带文件或文件已丢失；`2001` 未登录。
+<!-- HAND:END -->
+
+### `GET /api/admin/book-applications?status=&includePending=`
+
+申请队列；`includePending` 默认 `false`，`true` 时连"待检"一起给出（v0.47）
+
+- **覆盖需求**：`FR-802`
+
+<!-- HAND:BEGIN GET /api/admin/book-applications?status=&includePending= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `status` | string | 否 | `待审`／`通过`／`驳回`，省略为全部；非法值 `1001` |
+| `includePending` | boolean | 否 | 默认 `false`（只给检测通过的记录，兼容口径）；`true` 时连 `checkStatus=待检` 一起返回 |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `list` | array | 申请项，字段同提交响应的 `data`，另含 `applicantId` |
+<!-- HAND:END -->
+
+### `GET /api/admin/book-applications/{id}/file`
+
+管理员下载申请携带的书籍原文（v0.47）
+
+- **覆盖需求**：`FR-802`
+
+<!-- HAND:BEGIN GET /api/admin/book-applications/{id}/file -->
+#### 请求
+
+无请求体。成功时直接返回二进制流（docx + `Content-Disposition` 原名），与学习端下载同形。
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| —（二进制流） | file | 申请携带的书籍原文 |
+
+错误：`3001` 申请不存在、未携带文件或文件已丢失；`2002` 非管理员。
 <!-- HAND:END -->
 
 ### `POST /api/admin/book-applications/{id}/approve`
 
-通过并生成书目
+通过并生成书目；`importNow` 通过后立即导入，`manualConfirm` 人工核验（v0.47）
 
 - **覆盖需求**：`FR-104`、`FR-105`、`FR-802`
 
@@ -261,16 +322,25 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `importNow` | boolean（query） | 否 | 默认 `false`；`true` 时通过后立即用申请原文发起导入 |
+| `manualConfirm` | boolean（query） | 否 | 默认 `false`；`checkStatus=待检` 时必须 `true`，否则 `3005` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `applicationId` | string | 申请标识 |
+| `status` | string | `通过` |
+| `bookId`／`bookStatus` | string | 新建书目与状态（`待导入`） |
+| `importTaskId`／`importStatus` | string | 仅 `importNow=true` 且导入已受理时返回 |
+| `importError` | string | 仅导入未能发起时返回；审核与建书仍生效 |
+
+错误：`3001` 申请不存在；`3005` 不是待审、`importNow` 但无原文、`manualConfirm` 未勾选而待检；`1001` 缺书名/作者/版本/目录。审计：`书目申请通过`，勾选时另写 `CONTENT_SAFETY_MANUAL_CONFIRM`。
 <!-- HAND:END -->
 
 ### `POST /api/admin/book-applications/{id}/reject`
 
-驳回，`reason` 必填
+驳回，`reason` 必填；`manualConfirm` 同通过（v0.47）
 
 - **覆盖需求**：`FR-104`、`FR-802`
 
@@ -279,11 +349,42 @@
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| `reason` | string（body） | 是 | 驳回理由，空白返 `1001` |
+| `manualConfirm` | boolean（query） | 否 | 口径同通过：待检时必须 `true` |
 
 #### 响应 `data`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+| `applicationId`／`status`／`rejectReason` | string | `status` 为 `驳回` |
+
+错误：`3001`；`3005` 不是待审、或待检未勾选；`1001` 理由为空。审计：`书目申请驳回`。
+<!-- HAND:END -->
+
+### `POST /api/admin/book-applications/{id}/import`
+
+已通过申请的补做导入：`multipart`，`file` 可空——空＝用申请原文，带文件＝用自己的文件（v0.47）
+
+- **覆盖需求**：`FR-111`
+
+<!-- HAND:BEGIN POST /api/admin/book-applications/{id}/import -->
+#### 请求（`multipart/form-data`）
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `file` | file | 否 | 不传＝用申请原文（`source=申请`）；传了＝用自己的文件（`source=手工上传`，`.docx`／`.txt`、≤50MB），申请原文不删不改 |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `applicationId`／`bookId`／`taskId` | string | 标识 |
+| `status` | string | 任务初始状态 `排队` |
+| `idempotent` | boolean | 命中幂等键时返回原任务 |
+| `source` | string | `申请`／`手工上传` |
+| `sameAsApplication` | boolean\|null | 与申请原文是否同一份；无申请原文或哈希时为 `null` |
+
+错误：`3001` 申请不存在；`3005` 申请非通过、未建书、书已导入过或已有活动任务、哈希已绑别的书、未传文件而申请无原文；`1001` 上传文件不合规。
 <!-- HAND:END -->
 
 ### `GET /api/admin/books?status=`
@@ -308,7 +409,7 @@
 
 ### `POST /api/admin/import-tasks`
 
-`multipart`：底本文件 + `bookId`；校验并落盘后立即返回 `status=排队`（v0.46，D-096）
+`multipart`：底本文件 + `bookId`；校验并落盘后立即返回 `status=排队`（v0.46，D-096）。`applicationId` 可选，填了只用于与申请原文对照，`source` 仍为手工上传（v0.47）
 
 - **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-803`
 
@@ -319,6 +420,7 @@
 |---|---|---|---|
 | `bookId` | string | 是 | 已存在的书目（`待导入`） |
 | `file` | file | 是 | `.docx` 或 `.txt`；单文件 ≤50MB，整请求 ≤60MB |
+| `applicationId` | string | 否 | 只用于与申请原文对照；填了 `source` 仍为 `手工上传`，仅回填关联 |
 
 #### 响应 `data`
 
@@ -327,11 +429,13 @@
 | `taskId` | string | 任务号，进任务详情页轮询用 |
 | `status` | string | 新建任务恒为 `排队`；命中幂等键时返回该任务的当前状态 |
 | `idempotent` | boolean | `true` 表示同书同一份文件已提交过，未新建任务 |
+| `source` | string | `申请`／`手工上传` |
+| `sameAsApplication` | boolean\|null | 与申请原文是否同一份；未传 `applicationId` 时为 `null` |
 <!-- HAND:END -->
 
 ### `GET /api/admin/import-tasks/{id}`
 
-状态、环节、进度计数、心跳、取消标记、重试次数
+状态、环节、进度计数、心跳、取消标记、重试次数、底本来源（`source`／`applicationId`／`fileName`／`fileSha256`）（v0.47）
 
 - **覆盖需求**：`FR-803`
 
@@ -349,6 +453,9 @@
 | `status` | string | `排队／解析中／切分中／标注中／质检中／已完成／失败／已取消` |
 | `stage` | string\|null | 最后环节 |
 | `errorKind` | string\|null | `质检缺项／业务校验／系统错误／进程中断／超时／队列已满` |
+| `source` | string | 底本来源：`申请`／`手工上传` |
+| `applicationId` | string\|null | 关联申请；`source=申请` 时必有 |
+| `fileName`／`fileSha256` | string\|null | 本次导入所用底本的原名与哈希 |
 | `totalUnits` | int | 解析出的单元总数 |
 | `dedupCount` | int | 去重数 |
 | `fragmentCount` | int | 碎片清洗数 |
@@ -403,7 +510,7 @@
 
 ### `GET /api/admin/import-tasks/{id}/report`
 
-导入报告（FR-118 的各项计数与门禁结论）
+导入报告（FR-118 的各项计数与门禁结论），含底本来源与 `sameAsApplication`（v0.47）
 
 - **覆盖需求**：`FR-112`、`FR-113`、`FR-114`、`FR-117`、`FR-118`、`FR-122`
 
@@ -1308,4 +1415,5 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-30 | 随 `docs/05` v0.47 重生成：申请提交改 `multipart` 并补 `file`，新增申请原文下载两处与 `POST /api/admin/book-applications/{id}/import`；`approve`／`reject` 补 `manualConfirm`、`approve` 补 `importNow`；`import-tasks` 补 `applicationId` 与来源字段。方法数 54→57。 |
 | 2026-11-26 | 首次生成。骨架来自 `docs/05` v0.10 §10.3 与边表（82 条需求），手写字段区留空待补。 |
