@@ -41,6 +41,10 @@ public class BookApplicationRepository {
                           OffsetDateTime createdAt) {
     }
 
+    /** 待清理的驳回件：id 与相对路径（FR-838）。 */
+    public record ExpiredFile(String id, String filePath) {
+    }
+
     public void insertApplication(String id, String applicantId, String title, String author,
                                   String dynasty, String edition, String catalog, String purpose,
                                   String checkStatus, ApplicationFileStore.Stored file) {
@@ -110,6 +114,26 @@ public class BookApplicationRepository {
                 reason, reviewerId, id);
     }
 
+    /**
+     * 超保留期的驳回件（FR-838）：只取"驳回且还带着文件路径"的行。
+     * <p>通过的申请随书保留，永不清理——这里用 {@code status = '驳回'} 把范围锁死，
+     * 不靠调用方记得传条件。
+     */
+    public List<ExpiredFile> findExpiredRejectedFiles(int retentionDays, int limit) {
+        return jdbc.query("SELECT id, file_path FROM book_application"
+                        + " WHERE status = '驳回' AND file_path IS NOT NULL AND reviewed_at < ?"
+                        + " ORDER BY reviewed_at ASC, id LIMIT ?",
+                (rs, rowNum) -> new ExpiredFile(rs.getString("id"), rs.getString("file_path")),
+                OffsetDateTime.now().minusDays(retentionDays), limit);
+    }
+
+    /**
+     * 清掉文件路径但保留文件名、大小、哈希与上传时间：清理是"文件没了"，
+     * 不是"这行没带过文件"，历史仍可追溯（FR-838）。
+     */
+    public int clearFilePath(String id) {
+        return jdbc.update("UPDATE book_application SET file_path = NULL WHERE id = ?", id);
+    }
     public void insertBook(String id, String applicationId, String name, String author,
                            String dynasty, String edition, String status) {
         jdbc.update("INSERT INTO book (id, application_id, name, author, dynasty, edition, status)"

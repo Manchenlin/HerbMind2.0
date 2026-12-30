@@ -37,6 +37,12 @@ herbmind:
   import:
     # 失败任务重试需要原始文件；成功入库后即删除，不长期留存
     upload-dir: ./target/imports
+  application:
+    # 申请底本的保留期（FR-838）：通过的原文随书永久保留，只有驳回件到期清理
+    file-retention-days: 90
+    # 清理任务开关与扫描间隔（默认每小时一轮）；关掉不影响其它功能
+    cleanup-enabled: true
+    cleanup-sweep-ms: 3600000
   auth:
     # 仓库里不放密钥明文（NFR-07）：留空则生成本次进程临时密钥，生产用环境变量固定
     jwt-secret: ${HERBMIND_JWT_SECRET:}

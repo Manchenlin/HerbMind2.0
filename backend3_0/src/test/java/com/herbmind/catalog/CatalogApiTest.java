@@ -26,6 +26,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,6 +60,8 @@ class CatalogApiTest {
     private com.herbmind.ingestion.ImportRepository importRepo;
     @Autowired
     private com.herbmind.governance.ConflictWriter conflicts;
+    @Autowired
+    private ApplicationFileCleaner fileCleaner;
 
     private final List<String> applicationIds = new ArrayList<>();
     private final List<String> bookIds = new ArrayList<>();
@@ -491,6 +495,65 @@ class CatalogApiTest {
         assertThat(fieldValues(visible, "applicationId")).contains(id);
     }
 
+    @Test
+    @DisplayName("驳回件超保留期清理：只删孤儿文件，未超期与已通过的不动（FR-838）")
+    void cleanupRemovesOnlyExpiredRejectedFiles() throws Exception {
+        String expired = submitWithFile(learnerToken, "mini-清理-超期", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+        passCheck(expired);
+        assertThat(json(reject(expired)).path("code").asInt()).isZero();
+        String expiredPath = filePath(expired);
+        jdbc.update("UPDATE book_application SET reviewed_at = now() - interval '91 days' WHERE id = ?", expired);
+
+        String fresh = submitWithFile(learnerToken, "mini-清理-未超期", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+        passCheck(fresh);
+        assertThat(json(reject(fresh)).path("code").asInt()).isZero();
+        String freshPath = filePath(fresh);
+
+        String approved = submitWithFile(learnerToken, "mini-清理-通过", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+        JsonNode approvedData = json(approve(approved, false, true)).path("data");
+        bookIds.add(approvedData.path("bookId").asText());
+        String approvedPath = filePath(approved);
+
+        assertThat(fileCleaner.cleanupOnce()).isGreaterThanOrEqualTo(1);
+
+        // 超期驳回件：物理文件没了，路径置空，但四要素里的其余三项与审计留着。
+        assertThat(onDisk(expiredPath)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT file_path FROM book_application WHERE id = ?",
+                String.class, expired)).isNull();
+        assertThat(jdbc.queryForObject("SELECT file_name FROM book_application WHERE id = ?",
+                String.class, expired)).isEqualTo("伤寒论.docx");
+        assertThat(count("SELECT count(*) FROM audit_log WHERE action = 'APPLICATION_FILE_CLEANUP'"
+                + " AND target_type = 'book_application' AND target_id = ?", expired)).isEqualTo(1);
+
+        // 未超期驳回件与通过的申请：文件与路径都原样保留（通过件随书永久保留）。
+        assertThat(filePath(fresh)).isEqualTo(freshPath);
+        assertThat(onDisk(freshPath)).isTrue();
+        assertThat(filePath(approved)).isEqualTo(approvedPath);
+        assertThat(onDisk(approvedPath)).isTrue();
+    }
+
+    @Test
+    @DisplayName("老数据：旧 JSON 入口不带文件仍成功，历史申请可通过、但不能直接导入（FR-840）")
+    void legacyJsonSubmitAndFilelessApprove() throws Exception {
+        JsonNode data = submitData(learnerToken, "mini-老数据-甲", "第一章", "人民卫生出版社");
+        String id = data.path("applicationId").asText();
+        assertThat(data.path("fileName").isNull()).isTrue();
+        assertThat(jdbc.queryForObject("SELECT file_path FROM book_application WHERE id = ?", String.class, id))
+                .isNull();
+
+        passCheck(id);
+        JsonNode blocked = json(approve(id, true, false));
+        assertThat(blocked.path("code").asInt()).isEqualTo(3005);
+        assertThat(blocked.path("msg").asText()).contains("未携带");
+
+        JsonNode approved = json(approve(id, false, false)).path("data");
+        assertThat(approved.path("status").asText()).isEqualTo("通过");
+        bookIds.add(approved.path("bookId").asText());
+    }
+
     private JsonNode submitWithFile(String token, String title, String catalog, String edition) throws Exception {
         MvcResult result = submitMultipartRaw(token, title,
                 new MockMultipartFile("file", "伤寒论.docx",
@@ -533,6 +596,21 @@ class CatalogApiTest {
             builder.file(file);
         }
         return mockMvc.perform(builder).andReturn();
+    }
+
+    private MvcResult reject(String id) throws Exception {
+        return post("/api/admin/book-applications/" + id + "/reject", adminToken,
+                JSON.writeValueAsString(Map.of("reason", "版本信息不完整")));
+    }
+
+    private String filePath(String applicationId) {
+        return jdbc.queryForObject("SELECT file_path FROM book_application WHERE id = ?",
+                String.class, applicationId);
+    }
+
+    /** 落盘目录与 {@code @TestPropertySource} 的 upload-dir 对齐。 */
+    private boolean onDisk(String relativePath) {
+        return Files.exists(Paths.get("./target/test-imports").resolve(relativePath));
     }
 
     /** 等任务离开排队／执行态：导入是异步的，断言库里的来源字段前先让它跑完，避免清理时撞上执行线程。 */
