@@ -5,7 +5,7 @@ FR-103,api,POST /api/admin/import-tasks,负向用例：学习者调用返回 200
 FR-104,api,POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-applications/{id}/reject;GET /api/admin/books?status=,通过生成书目；判定人与时间留痕；书目列表用于确认生成结果
 FR-105,api,POST /api/admin/book-applications/{id}/approve,缺目录或版本时拒绝并指明缺项
 FR-106,api,POST /api/app/book-applications;GET /api/app/book-applications/mine,多次申请保留历史，旧记录不覆盖
-FR-111,api,POST /api/admin/import-tasks;POST /api/admin/book-applications/{id}/import,multipart 只接受 docx/txt；非管理员 2002；从申请直接导入不二次上传（v0.47）
+FR-111,api,POST /api/admin/import-tasks;POST /api/admin/book-applications/{id}/import,multipart 接受 md/docx/txt（v0.52 起 md 为主线）；非管理员 2002；从申请直接导入不二次上传（v0.47）
 FR-112,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,去重发生在导入环节，去重数进报告
 FR-113,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,清洗规则可配置，清洗数进报告
 FR-114,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,目录行表不建单元；表格转换数进报告
@@ -26,6 +26,10 @@ FR-206,rule,GET /api/app/units/{id},显示值直出不做转换；用逐字比�
 FR-207,ui,,免责声明为界面固定文案，无接口
 FR-208,ui,,首次使用引导为前端一次性展示，无接口
 FR-209,api,GET /api/app/search?q=&scope=&bookId=;POST /api/app/exercises;POST /api/app/exercises/{id}/answer;GET /api/app/units/{id},三向跳转靠上下文锚参数贯通，往返态在前端
+FR-210,api,GET /api/app/books/{bookId}/chapters/{chapterId}/units;GET /api/app/books/{id}/chapters,按章全文（本章及下级章先序、不分页）供连续阅读；折叠目录与字号主题由前端承担
+FR-821,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,md 底本按 # 定级；报告 sourceFormat=md；docx／txt 直导保留但不推荐
+FR-822,api,GET /api/admin/import-tasks/{id}/report;POST /api/admin/import-tasks/{id}/retry,汉字序列逐字比对；不通过整批阻断，可带 acceptMdDiff=true 确认放行并写审计
+FR-823,ui,,转换助手的技能包与平台指令为前端常量，无接口
 FR-301,api,GET /api/app/formulas?name=,同名跨书分组返回，不合并
 FR-302,api,GET /api/app/formulas/{id},组成 + 出处条文 + 跨书差异三段
 FR-303,api,GET /api/app/formulas/{id};POST /api/app/formulas/compare,逐味并列，不取标准组成

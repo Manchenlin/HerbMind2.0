@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 5b89eeeaf5320115 -->
+<!-- SOURCE_HASH: 483f998e38a6b3da -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 64 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 65 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -431,7 +431,7 @@
 
 `multipart`：底本文件 + `bookId`；校验并落盘后立即返回 `status=排队`（v0.46，D-096）。`applicationId` 可选，填了只用于与申请原文对照，`source` 仍为手工上传（v0.47）
 
-- **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-803`、`FR-810`
+- **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-821`、`FR-803`、`FR-810`
 
 <!-- HAND:BEGIN POST /api/admin/import-tasks -->
 #### 请求
@@ -549,7 +549,7 @@
 
 整批重试（失败或已取消可用；先清理半成品，再异步重跑）
 
-- **覆盖需求**：`FR-803`
+- **覆盖需求**：`FR-822`、`FR-803`
 
 <!-- HAND:BEGIN POST /api/admin/import-tasks/{id}/retry -->
 #### 请求
@@ -568,7 +568,7 @@
 
 导入报告（FR-118 的各项计数与门禁结论），含底本来源与 `sameAsApplication`（v0.47）
 
-- **覆盖需求**：`FR-112`、`FR-113`、`FR-114`、`FR-117`、`FR-118`、`FR-122`、`FR-810`、`FR-814`、`FR-815`
+- **覆盖需求**：`FR-112`、`FR-113`、`FR-114`、`FR-117`、`FR-118`、`FR-122`、`FR-821`、`FR-822`、`FR-810`、`FR-814`、`FR-815`
 
 <!-- HAND:BEGIN GET /api/admin/import-tasks/{id}/report -->
 #### 请求
@@ -786,7 +786,7 @@
 
 章节树（多层）
 
-- **覆盖需求**：`FR-115`、`FR-202`
+- **覆盖需求**：`FR-115`、`FR-202`、`FR-210`
 
 <!-- HAND:BEGIN GET /api/app/books/{id}/chapters -->
 #### 请求
@@ -807,6 +807,24 @@
 - **覆盖需求**：`FR-201`
 
 <!-- HAND:BEGIN GET /api/app/chapters/{id}/units?page=&size= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+<!-- HAND:END -->
+
+### `GET /api/app/books/{bookId}/chapters/{chapterId}/units`
+
+按章全文：本章与全部下级章，先序不分页（v0.52）
+
+- **覆盖需求**：`FR-210`
+
+<!-- HAND:BEGIN GET /api/app/books/{bookId}/chapters/{chapterId}/units -->
 #### 请求
 
 | 字段 | 类型 | 必填 | 说明 |

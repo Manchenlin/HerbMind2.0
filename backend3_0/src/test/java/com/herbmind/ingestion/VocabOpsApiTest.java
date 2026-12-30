@@ -7,6 +7,7 @@ import com.herbmind.auth.AuthTestSupport;
 import com.herbmind.governance.ConflictWriter;
 import com.herbmind.ingestion.vocab.VocabService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,6 +79,18 @@ class VocabOpsApiTest {
     private final List<String> createdBooks = new ArrayList<>();
     private AuthTestSupport.Account admin;
     private String adminToken;
+
+    /**
+     * 前置：保证种子词表在库、且本上下文的内存快照不落后。
+     * <p>共享测试库会被另一个 Spring 上下文（如带伪造模型的配置）启动时的 Flyway clean＋migrate 清空，
+     * 而种子是应用启动期合并进去的；只留 {@code @AfterEach} 的复原无法覆盖"被别人清了"的情况，
+     * 于是本类的用例会随执行顺序变红。种子合并本身幂等（已存在一律跳过），这里无条件补一次。
+     */
+    @BeforeEach
+    void ensureVocabSeeded() {
+        vocab.mergeSeeds();
+        vocab.refresh();
+    }
 
     @AfterEach
     void cleanUp() {
