@@ -43,6 +43,17 @@ public class ReadingController {
         return ApiResponse.ok(service.units(chapterId, page, size));
     }
 
+    /**
+     * 按章全文（FR-824）：本章及全部下级章的单元，先序连续返回，不分页。
+     * <p>路径里带 {@code bookId} 是为了"章属于这本书"这一步能在一次请求里校验完，
+     * 不让前端拿 A 书的章去 B 书的阅读页里渲染。
+     */
+    @GetMapping("/books/{bookId}/chapters/{chapterId}/units")
+    public ApiResponse<Map<String, Object>> chapterUnits(@PathVariable("bookId") String bookId,
+                                                         @PathVariable("chapterId") String chapterId) {
+        return ApiResponse.ok(service.chapterUnits(bookId, chapterId));
+    }
+
     @GetMapping("/units/{id}")
     public ApiResponse<Map<String, Object>> unit(@PathVariable("id") String unitId) {
         return ApiResponse.ok(service.unit(unitId));

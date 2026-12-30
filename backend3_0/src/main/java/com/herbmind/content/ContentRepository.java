@@ -44,6 +44,13 @@ public class ContentRepository {
     public record MentionRow(String unitId, String formulaId, String name, boolean primary) {
     }
 
+    /** 按章全文用：单元带上所属章名与层级，前端据此在连续正文里插小节标题（FR-824）。 */
+    public record ChapterUnitRow(String id, String chapterId, String chapterName, int chapterLevel,
+                                 int seq, String clauseNo, String displayText, String sourceNature,
+                                 boolean criteriaComplete, String quotedFromBook,
+                                 String quotedFromChapter, String quotedFromClause) {
+    }
+
     public List<BookRow> findArchivedBooks() {
         return jdbc.query("SELECT id, name, author, dynasty, edition, status FROM book"
                         + " WHERE status = '已入库' ORDER BY created_at ASC, id",
@@ -90,8 +97,42 @@ public class ContentRepository {
                 ContentRepository::mapUnit, chapterId, limit, offset);
     }
 
-    public Optional<UnitRow> findUnit(String id) {
-        List<UnitRow> rows = jdbc.query("SELECT id, book_id, chapter_id, seq, clause_no, display_text,"
+    /**
+     * 按章取全文（FR-824）：该章与全部下级章的单元，按"先本章、再各子章（先序）"的顺序连续返回。
+     * <p>阅读页要的是一本可以连着读的书，不是一页 40 段的表格；分页端点保留给需要小批量的调用方。
+     * {@code path} 是递归过程中累积的 seq 数组，用它排序即可得到先序，不必在 Java 里再拼树。
+     */
+    public List<ChapterUnitRow> findSubtreeUnits(String bookId, String chapterId) {
+        return jdbc.query("WITH RECURSIVE sub AS ("
+                        + " SELECT id, name, level, ARRAY[seq] AS path FROM chapter"
+                        + " WHERE id = ? AND book_id = ?"
+                        + " UNION ALL"
+                        + " SELECT c.id, c.name, c.level, sub.path || c.seq FROM chapter c"
+                        + " JOIN sub ON c.parent_id = sub.id)"
+                        + " SELECT u.id, u.chapter_id, sub.name AS chapter_name, sub.level AS chapter_level,"
+                        + " u.seq, u.clause_no, u.display_text, u.source_nature, u.criteria_complete,"
+                        + " u.quoted_from_book, u.quoted_from_chapter, u.quoted_from_clause"
+                        + " FROM content_unit u"
+                        + " JOIN sub ON sub.id = u.chapter_id"
+                        + " JOIN book b ON b.id = u.book_id"
+                        + " WHERE btrim(b.name) <> '' AND btrim(sub.name) <> ''"
+                        + " AND btrim(u.display_text) <> ''"
+                        + " ORDER BY sub.path ASC, u.seq ASC, u.id ASC",
+                ContentRepository::mapChapterUnit, chapterId, bookId);
+    }
+
+    /** 子树里的章数（含本章）：按章全文的口径说明用，不算单元。 */
+    public int countSubtreeChapters(String bookId, String chapterId) {
+        Integer n = jdbc.queryForObject("WITH RECURSIVE sub AS ("
+                        + " SELECT id FROM chapter WHERE id = ? AND book_id = ?"
+                        + " UNION ALL"
+                        + " SELECT c.id FROM chapter c JOIN sub ON c.parent_id = sub.id)"
+                        + " SELECT count(*) FROM sub",
+                Integer.class, chapterId, bookId);
+        return n == null ? 0 : n;
+    }
+
+    public Optional<UnitRow> findUnit(String id) {        List<UnitRow> rows = jdbc.query("SELECT id, book_id, chapter_id, seq, clause_no, display_text,"
                         + " source_nature, criteria_complete, quoted_from_book,"
                         + " quoted_from_chapter, quoted_from_clause FROM content_unit WHERE id = ?",
                 ContentRepository::mapUnit, id);
@@ -133,5 +174,13 @@ public class ContentRepository {
     private static MentionRow mapMention(ResultSet rs, int rowNum) throws SQLException {
         return new MentionRow(rs.getString("unit_id"), rs.getString("formula_id"),
                 rs.getString("formula_name"), rs.getBoolean("is_primary"));
+    }
+
+    private static ChapterUnitRow mapChapterUnit(ResultSet rs, int rowNum) throws SQLException {
+        return new ChapterUnitRow(rs.getString("id"), rs.getString("chapter_id"),
+                rs.getString("chapter_name"), rs.getInt("chapter_level"), rs.getInt("seq"),
+                rs.getString("clause_no"), rs.getString("display_text"), rs.getString("source_nature"),
+                rs.getBoolean("criteria_complete"), rs.getString("quoted_from_book"),
+                rs.getString("quoted_from_chapter"), rs.getString("quoted_from_clause"));
     }
 }

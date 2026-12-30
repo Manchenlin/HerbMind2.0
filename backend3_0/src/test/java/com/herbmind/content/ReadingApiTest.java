@@ -233,6 +233,52 @@ class ReadingApiTest {
     }
 
     @Test
+    @DisplayName("按章全文：本章与全部下级章按先序连续返回，不分页，单元带所属章名")
+    void chapterUnitsReturnWholeSubtreeInReadingOrder() throws Exception {
+        String bookId = insertBook("已入库", "整章书目");
+        String root = insertChapter(bookId, null, "第一章 总论", 1, 1);
+        String section = insertChapter(bookId, root, "第一节 源流", 2, 1);
+        String leaf = insertChapter(bookId, section, "一、伤寒", 3, 1);
+        String other = insertChapter(bookId, null, "第二章 各论", 1, 2);
+
+        insertUnit(bookId, root, 1, "章首段", "1", null);
+        insertUnit(bookId, root, 2, "章次段", "2", null);
+        insertUnit(bookId, section, 1, "节内段", "3", null);
+        insertUnit(bookId, leaf, 1, "小节段", "4", null);
+        insertUnit(bookId, other, 1, "别的章", "5", null);
+
+        JsonNode data = json(get("/api/app/books/" + bookId + "/chapters/" + root + "/units")).path("data");
+
+        assertThat(data.path("chapterId").asText()).isEqualTo(root);
+        assertThat(data.path("chapterCount").asInt()).isEqualTo(3);
+        assertThat(data.path("totalUnits").asInt()).isEqualTo(4);
+        // 先本章、再第一节、再第三节下的小节；不越到第二章
+        assertThat(fieldValues(data.path("units"), "displayText"))
+                .containsExactly("章首段", "章次段", "节内段", "小节段");
+        assertThat(fieldValues(data.path("units"), "chapterTitle"))
+                .containsExactly("第一章 总论", "第一章 总论", "第一节 源流", "一、伤寒");
+        assertThat(data.path("units").get(2).path("chapterLevel").asInt()).isEqualTo(2);
+        assertThat(data.path("units").get(0).path("source").path("chapterTitle").asText())
+                .isEqualTo("第一章 总论");
+    }
+
+    @Test
+    @DisplayName("按章全文：章不属于该书返 3001，整理中书返 3005")
+    void chapterUnitsRejectForeignChapter() throws Exception {
+        String bookId = insertBook("已入库", "甲书");
+        String otherBook = insertBook("已入库", "乙书");
+        String chapterId = insertChapter(otherBook, null, "第一章", 1, 1);
+
+        assertThat(json(get("/api/app/books/" + bookId + "/chapters/" + chapterId + "/units"))
+                .path("code").asInt()).isEqualTo(3001);
+
+        String pending = insertBook("待导入", "整理中书目");
+        String pendingChapter = insertChapter(pending, null, "第一章", 1, 1);
+        assertThat(json(get("/api/app/books/" + pending + "/chapters/" + pendingChapter + "/units"))
+                .path("code").asInt()).isEqualTo(3005);
+    }
+
+    @Test
     @DisplayName("未登录访问阅读端点：401 与 2001")
     void anonymousRejected() throws Exception {
         MvcResult result = mockMvc.perform(MockMvcRequestBuilders.get("/api/app/books")).andReturn();

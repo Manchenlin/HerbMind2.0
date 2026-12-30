@@ -82,6 +82,21 @@ export const books = () => request<Book[]>('/api/app/books')
 export const chapters = (bookId: string) => request<Chapter[]>(`/api/app/books/${bookId}/chapters`)
 export const units = (chapterId: string, page = 1, size = 40) =>
   request<Page<Unit>>(`/api/app/chapters/${chapterId}/units?page=${page}&size=${size}`)
+
+/** 按章全文（FR-824）：本章及全部下级章，先序连续返回；单元带所属章名，供正文插小节标题 */
+export interface ChapterUnits {
+  bookId: string
+  chapterId: string
+  name: string
+  level: number
+  chapterCount: number
+  totalUnits: number
+  units: Array<Unit & { chapterId: string; chapterTitle: string; chapterLevel: number }>
+}
+
+export const chapterUnits = (bookId: string, chapterId: string) =>
+  request<ChapterUnits>(`/api/app/books/${bookId}/chapters/${chapterId}/units`)
+
 export const unit = (unitId: string) => request<Unit>(`/api/app/units/${unitId}`)
 
 /* ---------- 检索 ---------- */

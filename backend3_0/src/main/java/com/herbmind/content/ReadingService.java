@@ -124,9 +124,54 @@ public class ReadingService {
         return PageResult.of(list, total, pageNo, pageSize);
     }
 
+    /**
+     * 按章全文（FR-824）：返回该章与全部下级章的单元，先本章、再各子章（先序），不分页。
+     * <p>阅读页要的是"一本可以连续读的书"：分页会把同一篇里的条文切成一页页表格，
+     * 读者每翻一页都要重新建立上下文。分页端点保留给需要小批量的调用方，两者共用同一份出处块。
+     * <p>响应里每个单元都带 {@code chapterId／chapterTitle／chapterLevel}，前端据此在连续正文中插小节标题。
+     */
+    public Map<String, Object> chapterUnits(String bookId, String chapterId) {
+        ContentRepository.BookRow book = requireArchivedBook(bookId);
+        ContentRepository.ChapterRow chapter = loadChapter(chapterId);
+        if (!bookId.equals(chapter.bookId())) {
+            throw new BizException(ErrorCode.NOT_FOUND, "该章不属于这本书");
+        }
+
+        List<ContentRepository.ChapterUnitRow> rows = repo.findSubtreeUnits(bookId, chapterId);
+        Map<String, List<Map<String, Object>>> mentions = mentionsByUnit(
+                rows.stream().map(ContentRepository.ChapterUnitRow::id).toList());
+
+        List<Map<String, Object>> list = new ArrayList<>(rows.size());
+        for (ContentRepository.ChapterUnitRow row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", row.id());
+            item.put("seq", row.seq());
+            item.put("clauseNo", row.clauseNo());
+            item.put("displayText", row.displayText());
+            item.put("sourceNature", row.sourceNature());
+            item.put("criteriaComplete", row.criteriaComplete());
+            item.put("chapterId", row.chapterId());
+            item.put("chapterTitle", row.chapterName());
+            item.put("chapterLevel", row.chapterLevel());
+            item.put("source", SourceBlock.of(book.name(), row.chapterName(), row.clauseNo(),
+                    row.quotedFromBook(), row.quotedFromChapter(), row.quotedFromClause()));
+            item.put("mentions", mentions.getOrDefault(row.id(), List.of()));
+            list.add(item);
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("bookId", bookId);
+        data.put("chapterId", chapter.id());
+        data.put("name", chapter.name());
+        data.put("level", chapter.level());
+        data.put("chapterCount", repo.countSubtreeChapters(bookId, chapterId));
+        data.put("totalUnits", list.size());
+        data.put("units", list);
+        return data;
+    }
+
     /** 单元详情：为检索、练习、提问三处跳转提供同一份出处块（FR-209、§5.7.3）。 */
-    public Map<String, Object> unit(String unitId) {
-        ContentRepository.UnitRow row = repo.findUnit(unitId)
+    public Map<String, Object> unit(String unitId) {        ContentRepository.UnitRow row = repo.findUnit(unitId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "内容单元不存在"));
         ContentRepository.BookRow book = requireArchivedBook(row.bookId());
         ContentRepository.ChapterRow chapter = repo.findChapter(row.chapterId())
