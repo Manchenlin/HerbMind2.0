@@ -146,7 +146,7 @@
         </button>
       </div>
       <div v-else class="small muted">
-        该申请未携带书籍原文（迁移前提交的历史申请）。通过后请到「上传底本」用自己上传的文件导入。
+        该申请未携带书籍原文（迁移前提交的历史申请）。通过后请到「导入任务」页用自己上传的文件导入。
       </div>
     </div>
     <div class="sect">
@@ -211,9 +211,9 @@
       <input v-model="importNow" type="checkbox" :disabled="!approving.fileName" />
       通过后立即用申请携带的书籍原文导入（可选）
     </label>
-    <div v-if="!approving.fileName" class="hint">该申请没有书籍原文，只能先建书，之后到「上传底本」手工导入。</div>
+    <div v-if="!approving.fileName" class="hint">该申请没有书籍原文，只能先建书，之后到「导入任务」页手工导入。</div>
     <div v-else-if="!importNow" class="hint">
-      不勾选：只建「待导入」书目。之后可在本申请详情点「用申请原文导入」，或到「上传底本」页用自己的文件导入；进度与重试在「导入任务」页。
+      不勾选：只建「待导入」书目。之后可在本申请详情点「用申请原文导入」，或到「导入任务」页用自己的文件导入；进度与重试在「任务详情」页。
     </div>
 
     <template #footer>

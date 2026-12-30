@@ -33,7 +33,7 @@
         <button v-if="recent.length" class="btn sm danger" type="button" @click="clearAll">清空</button>
       </div>
 
-      <StateBlock :empty="!recent.length" empty-text="本机还没有导入记录，去「上传底本」导一本">
+      <StateBlock :empty="!recent.length" empty-text="本机还没有导入记录，去「导入任务」导一本">
         <div class="tbl-wrap">
           <table class="tbl" style="min-width: 0">
             <thead>

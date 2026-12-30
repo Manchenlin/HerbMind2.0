@@ -182,7 +182,7 @@
     <div>
       <b>本版本后端的两个硬限制</b>（不是前端漏做）：
       <div>1. 内容安全适配器固定返回「待检」，<code>approve</code> / <code>reject</code> 都会被 <code>3005</code> 拦住；建书要用文档 §5.4 的 SQL。</div>
-      <div>2. 没有「导入任务列表」接口，只能按 <code>taskId</code> 查；本页的「导入任务」用本机记录补位。</div>
+      <div>2. 没有「导入任务列表」接口，只能按 <code>taskId</code> 查；「任务详情」页的「本机记录」只是补位。</div>
     </div>
   </div>
 </template>

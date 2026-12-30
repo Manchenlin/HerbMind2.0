@@ -390,7 +390,7 @@ async function submit() {
     } else if (err.code === ERR.NOT_FOUND) {
       errorHint.value = '书目已被删除，刷新列表后重选。'
     } else if (err.code === ERR.INTERNAL) {
-      errorHint.value = '导入环节异常。到「导入任务」页用任务号查看，失败任务可原地重试。'
+      errorHint.value = '导入环节异常。到「任务详情」页用任务号查看，失败任务可原地重试。'
     }
     toastErr(error.value)
   } finally {
