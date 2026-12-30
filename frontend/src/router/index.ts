@@ -26,16 +26,15 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '首页', owner: '域1', proto: 'index.html' }
   },
   {
+    // 旧入口「书架 · 语料库」已由 /apply 取代，保留重定向避免旧链接 404
     path: '/shelf',
-    name: 'shelf',
-    component: () => import('@/views/ShelfView.vue'),
-    meta: { title: '书架 · 语料库', owner: '域1', proto: 'shelf.html' }
+    redirect: '/apply'
   },
   {
-    path: '/shelf/import',
-    name: 'import',
-    component: () => import('@/views/ImportView.vue'),
-    meta: { title: '导入语料', owner: '域1', proto: 'import.html' }
+    path: '/apply',
+    name: 'apply',
+    component: () => import('@/views/ApplyView.vue'),
+    meta: { title: '申请书目', owner: '域1', proto: 'shelf.html' }
   },
   {
     path: '/library',

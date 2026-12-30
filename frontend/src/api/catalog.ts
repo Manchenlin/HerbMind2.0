@@ -174,27 +174,6 @@ export interface NodeDetail {
   childCount: number
 }
 
-export interface ImportStatus {
-  importId: string
-  bookId?: string
-  title?: string
-  status?: string
-  message?: string
-  createdAt?: string
-}
-
-export interface ImportRequest {
-  title: string
-  bookType?: string
-  author?: string
-  dynasty?: string
-  sourceLicense?: string
-  visibility?: string
-  generateEmbedding?: boolean
-  extractHerbs?: boolean
-  note?: string
-}
-
 /** 一条知识单元的正文（原书文字原样返回，后端不做改写） */
 export interface UnitText {
   id: string
@@ -419,15 +398,4 @@ export async function getCase(id: string): Promise<CaseDetail> {
 /** 条文详情页：新后端用 content_unit 承载条文，没有独立的「条文」详情接口 */
 export function getQuote(_id: string): Promise<QuoteDetail> {
   return Promise.reject(new Error('新后端没有独立的条文详情接口，请在阅读页按单元查看原文'))
-}
-
-/** 导入语料：新后端改为管理员「上传底本 + 导入任务」链路，见 api/v3 的 createImportTask */
-export function importBook(_body: ImportRequest): Promise<ImportStatus> {
-  return Promise.reject(
-    new Error('新后端不提供语料登记接口：请用管理员端的「上传底本并导入」（POST /api/admin/import-tasks）')
-  )
-}
-
-export function getImportStatus(_importId: string): Promise<ImportStatus> {
-  return Promise.reject(new Error('新后端没有导入状态查询接口，导入是同步执行的'))
 }
