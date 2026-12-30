@@ -21,6 +21,13 @@ public class EntityExtractor {
 
     private static final String COMPOSITION_PREFIX = "组成";
     private static final String SPLIT = "[\\s、，,；;]+";
+    /** 未入表药名的长度上限：超过这个长度的多半是整句叙述，不是药名（FR-810 的兜底边界）。 */
+    private static final int MAX_UNMATCHED_HERB_LENGTH = 8;
+    /** 汉字数字＋剂量单位才算剂量（"全虫二钱"），避免把"五味子"从中间切开。 */
+    private static final String CHINESE_NUMERALS = "〇零一二三四五六七八九十百半两";
+    private static final java.util.regex.Pattern DOSAGE =
+            java.util.regex.Pattern.compile("^[〇零一二三四五六七八九十百半两0-9]+"
+                    + "[两钱分铢枚个斤升合片只条茎克寸尺把握]");
 
     private final NormService norm;
     private final VocabService vocab;
@@ -100,7 +107,7 @@ public class EntityExtractor {
                 if (token.isBlank()) {
                     continue;
                 }
-                int digit = firstDigit(token);
+                int digit = dosageStart(token);
                 String herbRaw = (digit >= 0 ? token.substring(0, digit) : token)
                         .replaceAll("[（(].*?[)）]", "")
                         .strip();
@@ -108,22 +115,61 @@ public class EntityExtractor {
                 if (herbRaw.isEmpty()) {
                     continue;
                 }
-                VocabService.Entry herb = vocab.findHerb(herbRaw);
-                if (herb == null) {
-                    // 不在词表的药名不建行，避免把“麻黄三两”整体写成药名；交人工校对处理。
+                String normName = herbNorm(herbRaw, dosage);
+                if (normName == null) {
                     continue;
                 }
-                boolean duplicated = unit.herbs.stream().anyMatch(h -> h.norm().equals(herb.normName()));
+                boolean duplicated = unit.herbs.stream().anyMatch(h -> h.norm().equals(normName));
                 if (!duplicated) {
-                    unit.herbs.add(new HerbToken(token, herb.normName(), dosage));
+                    unit.herbs.add(new HerbToken(token, normName, dosage));
                 }
             }
         }
     }
 
+    /**
+     * 药味的三层识别与兜底（FR-809、FR-810）：命中词表就用规范名；三层都不中时，
+     * 只要确实是"药名＋剂量"形态就照建药味行（返回归一后的原名），不再静默丢弃。
+     * <p>没有剂量、过长、或已被判为噪声（停用表）的一律不建行：这几种更可能是叙述文字而不是药名。
+     */
+    private String herbNorm(String herbRaw, String dosage) {
+        VocabService.Entry herb = vocab.resolveHerb(herbRaw);
+        if (herb != null) {
+            return herb.normName();
+        }
+        if (dosage == null || herbRaw.length() > MAX_UNMATCHED_HERB_LENGTH || vocab.isStopped(herbRaw)) {
+            return null;
+        }
+        String unmatchedNorm = norm.normalize(herbRaw);
+        return unmatchedNorm.isBlank() || vocab.isStopped(unmatchedNorm) ? null : unmatchedNorm;
+    }
+
+    /**
+     * 剂量起点：ASCII 数字优先；汉字数字只有带上剂量单位（两钱分枚…）才算，
+     * 否则"五味子""六曲"这类含数字的药名会被从中间切断。
+     */
+    private int dosageStart(String token) {
+        int digit = firstDigit(token);
+        int numeral = firstNumeralWithUnit(token);
+        if (digit < 0) {
+            return numeral;
+        }
+        return numeral < 0 ? digit : Math.min(digit, numeral);
+    }
+
     private int firstDigit(String text) {
         for (int i = 0; i < text.length(); i++) {
             if (Character.isDigit(text.charAt(i))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int firstNumeralWithUnit(String token) {
+        for (int i = 1; i < token.length(); i++) {
+            if (CHINESE_NUMERALS.indexOf(token.charAt(i)) >= 0
+                    && DOSAGE.matcher(token.substring(i)).lookingAt()) {
                 return i;
             }
         }
