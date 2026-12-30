@@ -55,6 +55,10 @@ public class ImportService {
 
     private static final Logger log = LoggerFactory.getLogger(ImportService.class);
 
+    /** 底本来源（FR-837）：写进任务，报告与列表都按它展示。 */
+    public static final String SOURCE_MANUAL = "手工上传";
+    public static final String SOURCE_APPLICATION = "申请";
+
     private final ImportRepository repo;
     private final ImportPipeline pipeline;
     private final VocabService vocab;
@@ -81,10 +85,16 @@ public class ImportService {
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath();
     }
 
-    public record ImportResult(String taskId, String status, boolean idempotent) {
+    public record ImportResult(String taskId, String status, boolean idempotent, String source,
+                               Boolean sameAsApplication) {
     }
 
+    /** 管理端手工上传底本（FR-111）；{@code applicationId} 可空，填了只用于与申请原文对照（FR-841 ②）。 */
     public ImportResult submit(String bookId, MultipartFile file, String actorId) {
+        return submit(bookId, file, actorId, null);
+    }
+
+    public ImportResult submit(String bookId, MultipartFile file, String actorId, String applicationId) {
         if (bookId == null || bookId.isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少书目标识");
         }
@@ -92,15 +102,44 @@ public class ImportService {
             throw new BizException(ErrorCode.PARAM_INVALID, "底本文件为空");
         }
         checkFormat(file.getOriginalFilename());
+        String linked = blankToNull(applicationId);
+        if (linked != null && !repo.applicationExists(linked)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "关联的申请不存在");
+        }
+        return create(bookId, bytesOf(file), file.getOriginalFilename(), SOURCE_MANUAL, linked, actorId);
+    }
+
+    /**
+     * 直接用申请携带的书籍原文发起导入（FR-836／FR-841）：不经过第二次上传，也不复制到导入临时目录之外的别处。
+     * <p>字节由调用方（M-04）从申请文件读出后传入——导入侧不反向依赖申请表的写者。
+     */
+    public ImportResult submitFromApplication(String bookId, String applicationId, String fileName,
+                                              byte[] bytes, String actorId) {
+        if (bookId == null || bookId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "缺少书目标识");
+        }
+        if (applicationId == null || applicationId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "缺少申请标识");
+        }
+        if (bytes == null || bytes.length == 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "申请携带的书籍原文为空");
+        }
+        return create(bookId, bytes, fileName, SOURCE_APPLICATION, applicationId, actorId);
+    }
+
+    /** 建任务前的公共门槛：幂等 → 同书一次 → 同一份底本只绑一本书（BR-A3～A5）。 */
+    private ImportResult create(String bookId, byte[] bytes, String fileName, String source,
+                                String applicationId, String actorId) {
         ImportRepository.BookRow book = repo.findBook(bookId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
 
-        byte[] bytes = bytesOf(file);
+        String sha = sha256(bytes);
         String key = idempotencyKey(bookId, bytes);
-
         var existing = repo.findByIdempotencyKey(key);
         if (existing.isPresent()) {
-            return new ImportResult(existing.get().id(), existing.get().status(), true);
+            ImportRepository.TaskRow row = existing.get();
+            return new ImportResult(row.id(), row.status(), true, row.source(),
+                    sameAsApplication(row.fileSha256(), applicationId));
         }
         // 同一本书只允许一次完整导入；重导必须先走显式清理，避免章节/单元重复。
         if ("已入库".equals(book.status()) || repo.countUnits(bookId) > 0) {
@@ -111,12 +150,16 @@ public class ImportService {
         if (active.isPresent()) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "该书已有导入任务在队列中，请等待其结束");
         }
+        if (repo.shaUsedByFinishedOtherBook(sha, bookId)) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE,
+                    "该文件已在其它书目导入过，同一份底本只能导入一本书");
+        }
 
         String taskId = UUID.randomUUID().toString();
-        repo.insertTask(taskId, bookId, key, actorId);
+        repo.insertTask(taskId, bookId, key, actorId, source, applicationId, fileName, sha);
         saveFile(taskId, bytes);
         dispatch(taskId);
-        return new ImportResult(taskId, "排队", false);
+        return new ImportResult(taskId, "排队", false, source, sameAsApplication(sha, applicationId));
     }
 
     public ImportRepository.TaskRow task(String taskId) {
@@ -139,7 +182,8 @@ public class ImportService {
         repo.resetTask(taskId);
         repo.bumpAttempt(taskId);
         dispatch(taskId);
-        return new ImportResult(taskId, "排队", false);
+        return new ImportResult(taskId, "排队", false, task.source(),
+                sameAsApplication(task.fileSha256(), task.applicationId()));
     }
 
     /**
@@ -292,6 +336,12 @@ public class ImportService {
         report.put("status", task.status());
         report.put("stage", task.stage());
         report.put("errorKind", task.errorKind());
+        // 底本来源与可追溯字段（FR-837、FR-841 ⑤）：任取一个任务都能反查到申请、哈希与原名。
+        report.put("source", task.source());
+        report.put("applicationId", task.applicationId());
+        report.put("fileName", task.fileName());
+        report.put("fileSha256", task.fileSha256());
+        report.put("sameAsApplication", sameAsApplication(task.fileSha256(), task.applicationId()));
         report.put("totalUnits", task.totalUnits());
         report.put("dedupCount", task.dedupCount());
         report.put("fragmentCount", task.fragmentCount());
@@ -477,6 +527,7 @@ public class ImportService {
         }
     }
 
+    /** 幂等键沿用既有算法（{@code sha256(bookId + 文件字节)}），换算法会让老任务对不上号（BR-A5）。 */
     private String idempotencyKey(String bookId, byte[] bytes) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -490,6 +541,37 @@ public class ImportService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 不可用", e);
         }
+    }
+
+    private String sha256(byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(bytes);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    /**
+     * 本次底本是否与申请原文一致（FR-841 ③⑤）。
+     * <p>返回 {@code null} 表示无从比较：没关联申请，或申请本身没带原文（历史申请）。
+     */
+    private Boolean sameAsApplication(String fileSha256, String applicationId) {
+        if (applicationId == null || fileSha256 == null) {
+            return null;
+        }
+        return repo.applicationFileSha256(applicationId)
+                .map(applicationSha -> applicationSha.equals(fileSha256))
+                .orElse(null);
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void saveFile(String taskId, byte[] bytes) {

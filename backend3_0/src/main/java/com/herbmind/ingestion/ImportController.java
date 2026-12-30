@@ -32,15 +32,23 @@ public class ImportController {
         this.reviewService = reviewService;
     }
 
+    /**
+     * 上传底本建导入任务（FR-111）。
+     * <p>{@code applicationId} 可空：填了表示这次是"用自己的文件导入"，只做来源对照，不覆盖申请原文（FR-841 ②④）。
+     */
     @PostMapping
     public ApiResponse<Map<String, Object>> create(@RequestParam("bookId") String bookId,
                                                    @RequestParam("file") MultipartFile file,
+                                                   @RequestParam(required = false) String applicationId,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
-        ImportService.ImportResult result = service.submit(bookId, file, principal.userId());
+        ImportService.ImportResult result =
+                service.submit(bookId, file, principal.userId(), applicationId);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("taskId", result.taskId());
         data.put("status", result.status());
         data.put("idempotent", result.idempotent());
+        data.put("source", result.source());
+        data.put("sameAsApplication", result.sameAsApplication());
         return ApiResponse.ok(data);
     }
 
@@ -53,6 +61,10 @@ public class ImportController {
         data.put("status", task.status());
         data.put("stage", task.stage());
         data.put("errorKind", task.errorKind());
+        data.put("source", task.source());
+        data.put("applicationId", task.applicationId());
+        data.put("fileName", task.fileName());
+        data.put("fileSha256", task.fileSha256());
         data.put("totalUnits", task.totalUnits());
         data.put("dedupCount", task.dedupCount());
         data.put("fragmentCount", task.fragmentCount());
