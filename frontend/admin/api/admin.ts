@@ -351,6 +351,13 @@ export interface ImportReport extends ImportTask {
   insertedUnits: number
   natureCounts: Record<string, number>
   unmatchedFormulas: string[]
+  /** 药味口径（v0.51，FR-814）：与队列第四类同源 */
+  herbMatchRate: number | null
+  herbUnmatchedCount: number
+  formulaUnmatchedCount: number
+  /** 本任务所用词表修订号（旧任务为 null）与当前修订号 */
+  vocabRevision: number | null
+  currentVocabRevision: number
   structureWarning: string | null
   /** 底本是否与申请原文一致（FR-841 ⑤）；null = 无从比较 */
   sameAsApplication: boolean | null
@@ -362,8 +369,8 @@ export function getImportReport(taskId: string) {
   return http.get<ImportReport>(`/admin/import-tasks/${taskId}/report`)
 }
 
-/** 3.3.5 待校对项 */
-export type ReviewType = 'nature' | 'entity' | 'collision'
+/** 3.3.5 待校对项（v0.51 起四类：性质／实体／药味／碰撞） */
+export type ReviewType = 'nature' | 'entity' | 'herb' | 'collision'
 
 export interface ReviewItem {
   type: ReviewType
@@ -420,6 +427,98 @@ export function createSampling(taskId: string, ratio: number, minCount: number) 
 
 export function getSampling(taskId: string) {
   return http.get<SamplingTask>(`/admin/import-tasks/${taskId}/sampling`)
+}
+
+/* ─────────────── 3.3.8 碰撞处置与词表运营（v0.51，FR-812／817） ─────────────── */
+
+export type CollisionAction = '确认合并' | '保留两条' | '判为噪声'
+
+export interface CollisionResolution {
+  collisionId: string
+  /** 确认重复／确认不同／噪声 */
+  verdict: string
+  /** 本次补写入库的单元数 */
+  insertedUnits: number
+  unitIds: string[]
+  pendingCollisions: number
+}
+
+/** 碰撞处置：处置后挂起单元按载荷补写入库或明确不入库，同一条不能处置两次 */
+export function resolveCollision(
+  taskId: string,
+  collisionId: string,
+  action: CollisionAction,
+  note?: string
+) {
+  return http.post<CollisionResolution>(
+    `/admin/import-tasks/${taskId}/collisions/${collisionId}/resolve`,
+    { action, note }
+  )
+}
+
+export type VocabKind = 'herb' | 'formula'
+
+export interface VocabItem {
+  itemId: string
+  /** 方剂／药味／停用 */
+  kind: string
+  display: string
+  normName: string
+  /** 非空表示这是一条别名，指向该规范实体 */
+  canonicalId: string | null
+  inVocab: boolean
+  status: 'active' | 'stopped'
+  /** 种子／在线确认／批量 */
+  source: string
+  revision: number
+}
+
+export interface VocabItemPage {
+  list: VocabItem[]
+  total: number
+  page: number
+  size: number
+  vocabRevision: number
+}
+
+export function listVocabItems(
+  opts: { kind?: VocabKind | ''; status?: 'active' | 'stopped' | ''; page?: number; size?: number } = {}
+) {
+  return http.get<VocabItemPage>('/admin/vocab-items', {
+    kind: opts.kind || undefined,
+    status: opts.status || undefined,
+    page: opts.page ?? 1,
+    size: opts.size ?? 20
+  })
+}
+
+export interface VocabActionResult {
+  revision: number
+  itemId: string
+  kind: string
+  display: string
+  normName: string
+  aliases: string[]
+}
+
+/** 确认新实体：同一归一值只能有一条规范名（BR-W1），重复入表返回 3004 */
+export function confirmVocabItem(payload: {
+  type: VocabKind
+  name: string
+  normName?: string
+  aliases?: string[]
+}) {
+  return http.post<VocabActionResult>('/admin/vocab-items/confirm', payload)
+}
+
+/** 登记别名：只建立指向、不新增实体；指向自身 1001，规范名不存在 3001 */
+export function registerVocabAlias(payload: { type: VocabKind; alias: string; canonical: string }) {
+  return http.post<VocabActionResult>('/admin/vocab-aliases', payload)
+}
+
+/** 标为噪声：写入停用，下轮不再进队列，且不会被词表种子复活 */
+export function rejectVocabItem(payload: { type: VocabKind; name: string; reason?: string }) {
+  return http.post<VocabActionResult>('/admin/vocab-items/reject', payload)
 }
 
 /* ────────────────────────── 3.4 单元修正 ────────────────────────── */

@@ -215,11 +215,35 @@
               <div v-if="report.unmatchedFormulas.length" class="note warn mt">
                 <span class="i">!</span>
                 <div>
-                  这些方名不在 <code>vocab/vocab.csv</code> 里。补词表后需<b>重新导入</b>才能生效
+                  这些方名不在词表里。补方名词表后需<b>重新导入</b>才能生效
                   —— 它们对应的组成与剂量目前是空的，组成匹配题与类方比较会没有数据。
                 </div>
               </div>
             </section>
+
+            <!-- 药味与词表口径（FR-814）：与「待校对项」第四类同源 -->
+            <div class="grid c4" style="margin-top: 16px">
+              <div class="stat">
+                <div class="k">药味匹配率</div>
+                <div class="v">{{ report.herbMatchRate === null ? '—' : fmtRate(report.herbMatchRate) }}</div>
+                <div class="f">已入表 ÷ 抽到的药味</div>
+              </div>
+              <div class="stat">
+                <div class="k">药味未匹配</div>
+                <div class="v">{{ report.herbUnmatchedCount }}</div>
+                <div class="f">条数，与队列一致</div>
+              </div>
+              <div class="stat">
+                <div class="k">方名未匹配</div>
+                <div class="v">{{ report.formulaUnmatchedCount }}</div>
+                <div class="f">与「实体未匹配」一致</div>
+              </div>
+              <div class="stat">
+                <div class="k">词表修订号</div>
+                <div class="v">{{ report.vocabRevision ?? '—' }}</div>
+                <div class="f">当前 {{ report.currentVocabRevision }}</div>
+              </div>
+            </div>
           </template>
         </StateBlock>
       </template>
@@ -232,9 +256,10 @@
             <span class="sub">GET /admin/import-tasks/{id}/review-items</span>
             <span class="spacer"></span>
             <select v-model="reviewType" class="select" style="width: 170px; height: 30px" @change="loadReview(1)">
-              <option value="">三类全部</option>
+              <option value="">四类全部</option>
               <option value="nature">性质未确认</option>
               <option value="entity">实体未匹配</option>
+              <option value="herb">药味未匹配</option>
               <option value="collision">碰撞挂起</option>
             </select>
           </div>
@@ -277,6 +302,25 @@
                       >
                         修正性质
                       </button>
+                      <template v-else-if="it.type === 'herb'">
+                        <button class="btn sm primary" type="button" @click="openVocab(it, 'confirm')">
+                          确认新实体
+                        </button>
+                        <button class="btn sm" type="button" @click="openVocab(it, 'alias')">
+                          登记别名
+                        </button>
+                        <button class="btn sm" type="button" @click="openVocab(it, 'reject')">
+                          标为噪声
+                        </button>
+                      </template>
+                      <button
+                        v-else-if="it.type === 'collision'"
+                        class="btn sm primary"
+                        type="button"
+                        @click="openCollision(it)"
+                      >
+                        处置碰撞
+                      </button>
                       <span v-else class="muted small" :title="noActionHint(it.type)">—</span>
                     </td>
                   </tr>
@@ -296,8 +340,9 @@
           <div class="note mt">
             <span class="i">i</span>
             <div>
-              只有「性质未确认」能直接改（<code>PATCH /admin/units/{id}</code>）。
-              实体未匹配要补词表后重新导入；碰撞挂起的确认入口后端尚未提供，确认前不会入库。
+              「性质未确认」直接改（<code>PATCH /admin/units/{id}</code>）；「药味未匹配」可在本页
+              确认新实体、登记别名或标为噪声（词表修订号 +1，立即生效）；「碰撞挂起」处置后才入库，
+              处置前这两条单元不在库里。实体未匹配要补方名词表后重新导入。
             </div>
           </div>
         </section>
@@ -436,6 +481,102 @@
     </template>
   </Modal>
 
+  <!-- 药味：确认新实体／登记别名／标为噪声 -->
+  <Modal
+    v-if="vocabOpen"
+    :title="
+      vocabMode === 'confirm' ? '确认新实体' : vocabMode === 'alias' ? '登记别名' : '标为噪声'
+    "
+    width="520px"
+    @close="vocabOpen = null"
+  >
+    <div class="note">
+      <span class="i">i</span>
+      <div>
+        三种动作都写审计并把 <b>词表修订号 +1</b>，改完立即生效，不必重启或重导。
+        <template v-if="vocabMode === 'alias'">
+          别名只建立指向，不新增实体；规范名必须已在词表中。
+        </template>
+        <template v-else-if="vocabMode === 'reject'">
+          标为噪声会写入停用表，下轮不再进队列，且不会被词表种子复活。
+        </template>
+        <template v-else>同一归一值只能有一条规范名，重复入表会被拒绝。</template>
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>定位</dt>
+      <dd>{{ vocabOpen.ref }}</dd>
+      <dt>摘要</dt>
+      <dd class="small">{{ vocabOpen.excerpt }}</dd>
+    </dl>
+    <div class="field">
+      <label for="vname">{{ vocabMode === 'alias' ? '别名' : '名称' }}</label>
+      <input id="vname" v-model="vocabName" class="input" type="text" />
+    </div>
+    <div v-if="vocabMode === 'alias'" class="field">
+      <label for="vcanon">指向的规范名</label>
+      <input id="vcanon" v-model="vocabCanonical" class="input" type="text" placeholder="必须是词表里已有的药味" />
+    </div>
+    <div v-if="vocabMode === 'reject'" class="field">
+      <label for="vreason">原因（可选）</label>
+      <input id="vreason" v-model="vocabReason" class="input" type="text" placeholder="例如：煎服法用语" />
+    </div>
+    <div v-if="vocabError" class="note err">
+      <span class="i">!</span>
+      <div>{{ vocabError }}</div>
+    </div>
+    <template #footer>
+      <button class="btn" type="button" @click="vocabOpen = null">取消</button>
+      <button
+        class="btn primary"
+        type="button"
+        :disabled="vocabSaving || !vocabName || (vocabMode === 'alias' && !vocabCanonical)"
+        @click="doVocab"
+      >
+        {{ vocabSaving ? '提交中…' : '确认' }}
+      </button>
+    </template>
+  </Modal>
+
+  <!-- 碰撞处置 -->
+  <Modal v-if="collisionOpen" title="处置碰撞" width="560px" @close="collisionOpen = null">
+    <div class="note warn">
+      <span class="i">!</span>
+      <div>
+        挂起的两条单元在处置前<b>都不在库里</b>：确认合并只收一条，保留两条收两条（标注同形异义），
+        判为噪声两条都不收。处置后队列计数归零，同一条不能处置两次。
+      </div>
+    </div>
+    <dl class="kv">
+      <dt>碰撞</dt>
+      <dd class="mono">{{ collisionOpen.targetId }}</dd>
+      <dt>两值</dt>
+      <dd>{{ collisionOpen.ref }}</dd>
+    </dl>
+    <div class="field">
+      <label for="cact">处置动作</label>
+      <select id="cact" v-model="collisionAction" class="select">
+        <option value="确认合并">确认合并（视为重复，只收一条）</option>
+        <option value="保留两条">保留两条（同形异义，两条都收）</option>
+        <option value="判为噪声">判为噪声（两条都不收）</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="cnote">备注（可选）</label>
+      <input id="cnote" v-model="collisionNote" class="input" type="text" />
+    </div>
+    <div v-if="collisionError" class="note err">
+      <span class="i">!</span>
+      <div>{{ collisionError }}</div>
+    </div>
+    <template #footer>
+      <button class="btn" type="button" @click="collisionOpen = null">取消</button>
+      <button class="btn primary" type="button" :disabled="collisionSaving" @click="doCollision">
+        {{ collisionSaving ? '提交中…' : '确认处置' }}
+      </button>
+    </template>
+  </Modal>
+
   <!-- 重试确认 -->
   <Modal v-if="retryOpen" title="重试导入" width="520px" @close="retryOpen = false">
     <div class="note warn">
@@ -467,14 +608,19 @@ import Pager from '../components/Pager.vue'
 import StateBlock from '../components/StateBlock.vue'
 import {
   cancelImportTask,
+  confirmVocabItem,
   createSampling,
   getImportReport,
   getImportTask,
   getSampling,
   listReviewItems,
   patchUnit,
+  registerVocabAlias,
+  rejectVocabItem,
+  resolveCollision,
   retryImportTask,
   SOURCE_NATURES,
+  type CollisionAction,
   type ImportReport,
   type ImportTask,
   type Page,
@@ -585,6 +731,22 @@ const patchSeq = ref<number | ''>('')
 const patchSaving = ref(false)
 const patchError = ref('')
 
+/* 药味运营弹窗：确认新实体／登记别名／标为噪声（FR-812） */
+const vocabOpen = ref<ReviewItem | null>(null)
+const vocabMode = ref<'confirm' | 'alias' | 'reject'>('confirm')
+const vocabName = ref('')
+const vocabCanonical = ref('')
+const vocabReason = ref('')
+const vocabSaving = ref(false)
+const vocabError = ref('')
+
+/* 碰撞处置弹窗：确认合并／保留两条／判为噪声（FR-817） */
+const collisionOpen = ref<ReviewItem | null>(null)
+const collisionAction = ref<CollisionAction>('确认合并')
+const collisionNote = ref('')
+const collisionSaving = ref(false)
+const collisionError = ref('')
+
 /* 抽样 */
 const sampling = ref<SamplingTask | null>(null)
 const samplingLoading = ref(false)
@@ -628,13 +790,95 @@ function shortId(id: string): string {
 }
 
 function typeTone(t: ReviewType) {
-  return t === 'nature' ? 'warn' : t === 'entity' ? 'err' : 'info'
+  return t === 'nature' ? 'warn' : t === 'herb' ? 'warn' : t === 'entity' ? 'err' : 'info'
 }
 
 function noActionHint(t: ReviewType): string {
   return t === 'entity'
-    ? '方名不在词表：补 vocab.csv 后重新导入'
-    : '碰撞确认接口后端未提供，确认前不入库'
+    ? '方名不在词表：补方名词表后重新导入'
+    : '这一类没有可直接执行的动作'
+}
+
+/** 队列里的 ref 形如「全虫 ×1」，取回名称本身 */
+function nameOfRef(ref: string): string {
+  return ref.replace(/\s*×\s*\d+$/, '').trim()
+}
+
+function openVocab(it: ReviewItem, mode: 'confirm' | 'alias' | 'reject') {
+  vocabOpen.value = it
+  vocabMode.value = mode
+  vocabName.value = nameOfRef(it.ref)
+  vocabCanonical.value = ''
+  vocabReason.value = ''
+  vocabError.value = ''
+}
+
+async function doVocab() {
+  const target = vocabOpen.value
+  if (!target) return
+  vocabSaving.value = true
+  vocabError.value = ''
+  try {
+    if (vocabMode.value === 'confirm') {
+      const res = await confirmVocabItem({ type: 'herb', name: vocabName.value })
+      toastOk(`已入表：${res.display}（词表修订 ${res.revision}）`)
+    } else if (vocabMode.value === 'alias') {
+      const res = await registerVocabAlias({
+        type: 'herb',
+        alias: vocabName.value,
+        canonical: vocabCanonical.value
+      })
+      toastOk(`已登记别名 ${res.display}（词表修订 ${res.revision}）`)
+    } else {
+      const res = await rejectVocabItem({
+        type: 'herb',
+        name: vocabName.value,
+        reason: vocabReason.value || undefined
+      })
+      toastOk(`已标为噪声 ${res.display}（词表修订 ${res.revision}）`)
+    }
+    vocabOpen.value = null
+    await loadReview(reviewPage.value)
+    void loadReport()
+  } catch (e) {
+    const err = e as ApiError
+    if (err.code === ERR.DUPLICATE) vocabError.value = `重复入表：${err.message}`
+    else if (err.code === ERR.BAD_STATE) vocabError.value = `当前状态不允许：${err.message}`
+    else if (err.code === ERR.NOT_FOUND) vocabError.value = `规范名不存在：${err.message}`
+    else vocabError.value = err.message
+  } finally {
+    vocabSaving.value = false
+  }
+}
+
+function openCollision(it: ReviewItem) {
+  collisionOpen.value = it
+  collisionAction.value = '确认合并'
+  collisionNote.value = ''
+  collisionError.value = ''
+}
+
+async function doCollision() {
+  const target = collisionOpen.value
+  if (!target) return
+  collisionSaving.value = true
+  collisionError.value = ''
+  try {
+    const res = await resolveCollision(
+      taskId.id,
+      target.targetId,
+      collisionAction.value,
+      collisionNote.value || undefined
+    )
+    toastOk(`已处置为「${res.verdict}」，补写入库 ${res.insertedUnits} 条`)
+    collisionOpen.value = null
+    await loadReview(reviewPage.value)
+    void loadReport()
+  } catch (e) {
+    collisionError.value = (e as ApiError).message
+  } finally {
+    collisionSaving.value = false
+  }
 }
 
 /** 门禁结论是自由文本：这里只归纳成一个短词给徽章用，原文仍完整显示在中间列 */
