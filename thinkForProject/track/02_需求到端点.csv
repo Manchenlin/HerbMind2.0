@@ -72,7 +72,7 @@ FR-705,api,DELETE /api/app/me/learning-records,删除本人学习记录（进度
 FR-706,ui,,PC 端按 §13.2.1 渲染 12 页学习界面；与小程序补充端共用同一套接口（D-070）
 FR-801,rule,,全部 /api/admin/** 前缀统一角色拦截
 FR-802,api,GET /api/admin/book-applications?status=;POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-applications/{id}/reject,队列与处理
-FR-803,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id};POST /api/admin/import-tasks/{id}/retry,进度、失败原因、重试
+FR-803,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id};POST /api/admin/import-tasks/{id}/cancel;POST /api/admin/import-tasks/{id}/retry,进度与心跳、失败原因、取消与重试（v0.46 改异步执行，D-096）
 FR-804,api,GET /api/admin/import-tasks/{id}/review-items?type=&page=;PATCH /api/admin/units/{id};POST /api/admin/import-tasks/{id}/sampling;GET /api/admin/import-tasks/{id}/sampling,校对页面 + 抽样页面（v0.9 补抽样）
 FR-805,api,GET /api/admin/gaps?status=&overdue=;GET /api/admin/conflicts?status=&overdue=;PATCH /api/admin/gaps/{id};PATCH /api/admin/conflicts/{id},两类分开展示
 FR-806,api,GET /api/admin/audit-logs,写入由各操作端点触发
