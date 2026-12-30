@@ -105,6 +105,11 @@ export interface BookApplication {
   checkStatus: string
   submittedAt: string
   reviewedAt?: string | null
+  /** 申请携带的书籍原文（FR-831～833）；历史申请没有文件 */
+  fileName?: string | null
+  fileSize?: number | null
+  fileSha256?: string | null
+  fileUploadedAt?: string | null
   /** 仅管理端列表返回 */
   applicantId?: string
 }
@@ -118,9 +123,22 @@ export interface BookApplicationReq {
   purpose: string
 }
 
-/** 提交书目申请 */
-export function submitBookApplication(body: BookApplicationReq) {
-  return request.post<unknown, BookApplication>('/app/book-applications', body)
+/** 提交书目申请：multipart，6 个字段 + 必填的书籍原文（.docx，≤20MB，FR-831） */
+export function submitBookApplication(body: BookApplicationReq, file: File) {
+  const form = new FormData()
+  Object.entries(body).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) form.append(key, String(value))
+  })
+  form.append('file', file)
+  return request.post<unknown, BookApplication>('/app/book-applications', form, { timeout: 120000 })
+}
+
+/** 下载本人申请的书籍原文（FR-833）：走鉴权端点，响应是文件流 */
+export function downloadMyApplicationFile(applicationId: string) {
+  return request.get<unknown, Blob>(
+    `/app/book-applications/${encodeURIComponent(applicationId)}/file`,
+    { responseType: 'blob' }
+  )
 }
 
 /** 我的申请（不含 applicantId） */

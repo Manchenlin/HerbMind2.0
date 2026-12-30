@@ -245,12 +245,12 @@ const NAV = [
     items: [
       {
         path: '/import',
-        label: '上传底本',
+        label: '导入任务',
         icon: 'M12 15.5V4|m8 8 4-4 4 4|M4 15v3.3A1.7 1.7 0 0 0 5.7 20h12.6a1.7 1.7 0 0 0 1.7-1.7V15'
       },
       {
         path: '/task',
-        label: '导入任务',
+        label: '任务详情',
         icon: 'M8.6 6.5H19.5|M8.6 12H19.5|M8.6 17.5H19.5|M4.7 6.5h.01|M4.7 12h.01|M4.7 17.5h.01'
       }
     ]
@@ -282,8 +282,8 @@ const TITLES: Record<string, string> = {
   '/': '工作台',
   '/applications': '书目申请审核',
   '/books': '书目列表',
-  '/import': '上传底本并导入',
-  '/task': '导入任务',
+  '/import': '导入任务',
+  '/task': '任务详情',
   '/gaps': '内容缺口',
   '/conflicts': '冲突处置',
   '/audit': '审计日志'
@@ -317,7 +317,7 @@ const currentView = computed(() => {
 })
 
 const currentTitle = computed(() => {
-  if (route.value.id && route.value.path === '/task') return '导入任务详情'
+  if (route.value.id && route.value.path === '/task') return '任务详情'
   return TITLES[route.value.path] || '工作台'
 })
 

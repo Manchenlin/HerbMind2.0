@@ -27,6 +27,13 @@ public class ImportRepository {
         this.jdbc = jdbc;
     }
 
+    private static final String TASK_COLUMNS =
+            "id, book_id, status, stage, total_units, dedup_count, fragment_count, table_count,"
+                    + " nature_prefill_rate, vocab_match_rate, collision_pending_count,"
+                    + " error_kind, idempotency_key, progress_done, progress_total, heartbeat_at,"
+                    + " cancel_requested, attempt_count, created_by, created_at, started_at, finished_at,"
+                    + " source, application_id, file_name, file_sha256";
+
     public record BookRow(String id, String name, String status) {
     }
 
@@ -36,7 +43,8 @@ public class ImportRepository {
                           int collisionPendingCount, String errorKind, String idempotencyKey,
                           int progressDone, int progressTotal, OffsetDateTime heartbeatAt,
                           boolean cancelRequested, int attemptCount, String createdBy,
-                          OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt) {
+                          OffsetDateTime createdAt, OffsetDateTime startedAt, OffsetDateTime finishedAt,
+                          String source, String applicationId, String fileName, String fileSha256) {
     }
 
     public Optional<BookRow> findBook(String id) {
@@ -59,43 +67,130 @@ public class ImportRepository {
     }
 
     private Optional<TaskRow> queryTask(String where, Object arg) {
-        List<TaskRow> rows = jdbc.query(
-                "SELECT id, book_id, status, stage, total_units, dedup_count, fragment_count, table_count,"
-                        + " nature_prefill_rate, vocab_match_rate, collision_pending_count,"
-                        + " error_kind, idempotency_key, progress_done, progress_total, heartbeat_at,"
-                        + " cancel_requested, attempt_count, created_by,"
-                        + " created_at, started_at, finished_at"
-                        + " FROM import_task " + where,
-                (rs, i) -> new TaskRow(
-                        rs.getString("id"),
-                        rs.getString("book_id"),
-                        rs.getString("status"),
-                        rs.getString("stage"),
-                        rs.getInt("total_units"),
-                        rs.getInt("dedup_count"),
-                        rs.getInt("fragment_count"),
-                        rs.getInt("table_count"),
-                        rs.getBigDecimal("nature_prefill_rate"),
-                        rs.getBigDecimal("vocab_match_rate"),
-                        rs.getInt("collision_pending_count"),
-                        rs.getString("error_kind"),
-                        rs.getString("idempotency_key"),
-                        rs.getInt("progress_done"),
-                        rs.getInt("progress_total"),
-                        rs.getObject("heartbeat_at", OffsetDateTime.class),
-                        rs.getBoolean("cancel_requested"),
-                        rs.getInt("attempt_count"),
-                        rs.getString("created_by"),
-                        rs.getObject("created_at", OffsetDateTime.class),
-                        rs.getObject("started_at", OffsetDateTime.class),
-                        rs.getObject("finished_at", OffsetDateTime.class)), arg);
+        List<TaskRow> rows = jdbc.query("SELECT " + TASK_COLUMNS + " FROM import_task " + where,
+                ImportRepository::mapTask, arg);
         return rows.stream().findFirst();
     }
 
-    public void insertTask(String id, String bookId, String idempotencyKey, String createdBy) {
-        jdbc.update("INSERT INTO import_task (id, book_id, status, idempotency_key, created_by)"
-                        + " VALUES (?, ?, '排队', ?, ?)",
-                id, bookId, idempotencyKey, createdBy);
+    /** 任务列表行：只带列表页要展示的字段，并左连 `book` 取书名（列表不拉整行大字段）。 */
+    public record TaskListRow(String id, String bookId, String bookName, String status, String stage,
+                              String errorKind, String source, String applicationId, String fileName,
+                              int progressDone, int progressTotal, int attemptCount,
+                              OffsetDateTime createdAt, OffsetDateTime startedAt,
+                              OffsetDateTime finishedAt) {
+    }
+
+    /** 任务列表（v0.49）：按创建时间倒序，`status`／`bookId` 可空表示不筛。 */
+    public List<TaskListRow> findTasks(String status, String bookId, int limit, int offset) {
+        List<Object> args = new java.util.ArrayList<>();
+        String where = taskFilter(status, bookId, args);
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query("SELECT t.id, t.book_id, b.name AS book_name, t.status, t.stage, t.error_kind,"
+                        + " t.source, t.application_id, t.file_name, t.progress_done, t.progress_total,"
+                        + " t.attempt_count, t.created_at, t.started_at, t.finished_at"
+                        + " FROM import_task t LEFT JOIN book b ON b.id = t.book_id"
+                        + where + " ORDER BY t.created_at DESC, t.id DESC LIMIT ? OFFSET ?",
+                (rs, i) -> new TaskListRow(
+                        rs.getString("id"),
+                        rs.getString("book_id"),
+                        rs.getString("book_name"),
+                        rs.getString("status"),
+                        rs.getString("stage"),
+                        rs.getString("error_kind"),
+                        rs.getString("source"),
+                        rs.getString("application_id"),
+                        rs.getString("file_name"),
+                        rs.getInt("progress_done"),
+                        rs.getInt("progress_total"),
+                        rs.getInt("attempt_count"),
+                        rs.getObject("created_at", OffsetDateTime.class),
+                        rs.getObject("started_at", OffsetDateTime.class),
+                        rs.getObject("finished_at", OffsetDateTime.class)),
+                args.toArray());
+    }
+
+    public long countTasks(String status, String bookId) {
+        List<Object> args = new java.util.ArrayList<>();
+        String where = taskFilter(status, bookId, args);
+        Long n = jdbc.queryForObject("SELECT count(*) FROM import_task t" + where, Long.class, args.toArray());
+        return n == null ? 0L : n;
+    }
+
+    private static String taskFilter(String status, String bookId, List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (status != null && !status.isBlank()) {
+            where.append(" AND t.status = ?");
+            args.add(status);
+        }
+        if (bookId != null && !bookId.isBlank()) {
+            where.append(" AND t.book_id = ?");
+            args.add(bookId);
+        }
+        return where.toString();
+    }
+
+    private static TaskRow mapTask(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        return new TaskRow(
+                rs.getString("id"),
+                rs.getString("book_id"),
+                rs.getString("status"),
+                rs.getString("stage"),
+                rs.getInt("total_units"),
+                rs.getInt("dedup_count"),
+                rs.getInt("fragment_count"),
+                rs.getInt("table_count"),
+                rs.getBigDecimal("nature_prefill_rate"),
+                rs.getBigDecimal("vocab_match_rate"),
+                rs.getInt("collision_pending_count"),
+                rs.getString("error_kind"),
+                rs.getString("idempotency_key"),
+                rs.getInt("progress_done"),
+                rs.getInt("progress_total"),
+                rs.getObject("heartbeat_at", OffsetDateTime.class),
+                rs.getBoolean("cancel_requested"),
+                rs.getInt("attempt_count"),
+                rs.getString("created_by"),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("started_at", OffsetDateTime.class),
+                rs.getObject("finished_at", OffsetDateTime.class),
+                rs.getString("source"),
+                rs.getString("application_id"),
+                rs.getString("file_name"),
+                rs.getString("file_sha256"));
+    }
+
+    public void insertTask(String id, String bookId, String idempotencyKey, String createdBy,
+                           String source, String applicationId, String fileName, String fileSha256) {
+        jdbc.update("INSERT INTO import_task (id, book_id, status, idempotency_key, created_by,"
+                        + " source, application_id, file_name, file_sha256)"
+                        + " VALUES (?, ?, '排队', ?, ?, ?, ?, ?, ?)",
+                id, bookId, idempotencyKey, createdBy, source, applicationId, fileName, fileSha256);
+    }
+
+    /**
+     * 同一份底本是否已在别的书里入库（BR-A3：一个文件只能导入一本书）。
+     * <p>只拦"已完成"的任务：失败／取消的尝试已把内容清掉，换一本书重试不应被挡住。
+     */
+    public boolean shaUsedByFinishedOtherBook(String fileSha256, String bookId) {
+        Integer n = jdbc.queryForObject("SELECT count(*) FROM import_task"
+                        + " WHERE file_sha256 = ? AND book_id <> ? AND status = '已完成'",
+                Integer.class, fileSha256, bookId);
+        return n != null && n > 0;
+    }
+
+    /** 申请携带的底本哈希（只读；申请表的写者仍是 M-04）。报告用它对"是否与申请原文一致"（FR-841）。 */
+    public Optional<String> applicationFileSha256(String applicationId) {
+        List<String> rows = jdbc.queryForList(
+                "SELECT file_sha256 FROM book_application WHERE id = ?", String.class, applicationId);
+        return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
+    }
+
+    /** 手工上传时回填的申请是否存在（FR-841 ②：只做对照，不要求有原文）。 */
+    public boolean applicationExists(String applicationId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT count(*) FROM book_application WHERE id = ?", Integer.class, applicationId);
+        return n != null && n > 0;
     }
 
     /**
@@ -146,23 +241,10 @@ public class ImportRepository {
 
     /** 心跳超时的执行中任务（僵尸）。 */
     public List<TaskRow> findStale(OffsetDateTime before) {
-        return jdbc.query("SELECT id, book_id, status, stage, total_units, dedup_count, fragment_count,"
-                        + " table_count, nature_prefill_rate, vocab_match_rate, collision_pending_count,"
-                        + " error_kind, idempotency_key, progress_done, progress_total, heartbeat_at,"
-                        + " cancel_requested, attempt_count, created_by, created_at, started_at, finished_at"
-                        + " FROM import_task WHERE status IN ('解析中','切分中','标注中','质检中')"
+        return jdbc.query("SELECT " + TASK_COLUMNS + " FROM import_task"
+                        + " WHERE status IN ('解析中','切分中','标注中','质检中')"
                         + " AND (heartbeat_at IS NULL OR heartbeat_at < ?) ORDER BY created_at",
-                (rs, i) -> new TaskRow(rs.getString("id"), rs.getString("book_id"), rs.getString("status"),
-                        rs.getString("stage"), rs.getInt("total_units"), rs.getInt("dedup_count"),
-                        rs.getInt("fragment_count"), rs.getInt("table_count"),
-                        rs.getBigDecimal("nature_prefill_rate"), rs.getBigDecimal("vocab_match_rate"),
-                        rs.getInt("collision_pending_count"), rs.getString("error_kind"),
-                        rs.getString("idempotency_key"), rs.getInt("progress_done"),
-                        rs.getInt("progress_total"), rs.getObject("heartbeat_at", OffsetDateTime.class),
-                        rs.getBoolean("cancel_requested"), rs.getInt("attempt_count"),
-                        rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
-                        rs.getObject("started_at", OffsetDateTime.class),
-                        rs.getObject("finished_at", OffsetDateTime.class)), before);
+                ImportRepository::mapTask, before);
     }
 
     public void bumpAttempt(String taskId) {

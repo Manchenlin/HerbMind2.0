@@ -2,6 +2,7 @@ package com.herbmind.ingestion;
 
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
+import com.herbmind.common.api.PageResult;
 import com.herbmind.governance.ConflictWriter;
 import com.herbmind.ingestion.model.ChapterNode;
 import com.herbmind.ingestion.model.CollisionGroup;
@@ -55,6 +56,14 @@ public class ImportService {
 
     private static final Logger log = LoggerFactory.getLogger(ImportService.class);
 
+    /** 底本来源（FR-837）：写进任务，报告与列表都按它展示。 */
+    public static final String SOURCE_MANUAL = "手工上传";
+    public static final String SOURCE_APPLICATION = "申请";
+
+    /** 任务状态的合法取值（列表筛选用），与 docs/05 §10.3 的任务状态机一致。 */
+    private static final java.util.Set<String> TASK_STATUSES = java.util.Set.of(
+            "排队", "解析中", "切分中", "标注中", "质检中", "已完成", "失败", "已取消");
+
     private final ImportRepository repo;
     private final ImportPipeline pipeline;
     private final VocabService vocab;
@@ -81,10 +90,16 @@ public class ImportService {
         this.uploadDir = Paths.get(uploadDir).toAbsolutePath();
     }
 
-    public record ImportResult(String taskId, String status, boolean idempotent) {
+    public record ImportResult(String taskId, String status, boolean idempotent, String source,
+                               Boolean sameAsApplication) {
     }
 
+    /** 管理端手工上传底本（FR-111）；{@code applicationId} 可空，填了只用于与申请原文对照（FR-841 ②）。 */
     public ImportResult submit(String bookId, MultipartFile file, String actorId) {
+        return submit(bookId, file, actorId, null);
+    }
+
+    public ImportResult submit(String bookId, MultipartFile file, String actorId, String applicationId) {
         if (bookId == null || bookId.isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "缺少书目标识");
         }
@@ -92,15 +107,44 @@ public class ImportService {
             throw new BizException(ErrorCode.PARAM_INVALID, "底本文件为空");
         }
         checkFormat(file.getOriginalFilename());
+        String linked = blankToNull(applicationId);
+        if (linked != null && !repo.applicationExists(linked)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "关联的申请不存在");
+        }
+        return create(bookId, bytesOf(file), file.getOriginalFilename(), SOURCE_MANUAL, linked, actorId);
+    }
+
+    /**
+     * 直接用申请携带的书籍原文发起导入（FR-836／FR-841）：不经过第二次上传，也不复制到导入临时目录之外的别处。
+     * <p>字节由调用方（M-04）从申请文件读出后传入——导入侧不反向依赖申请表的写者。
+     */
+    public ImportResult submitFromApplication(String bookId, String applicationId, String fileName,
+                                              byte[] bytes, String actorId) {
+        if (bookId == null || bookId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "缺少书目标识");
+        }
+        if (applicationId == null || applicationId.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "缺少申请标识");
+        }
+        if (bytes == null || bytes.length == 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "申请携带的书籍原文为空");
+        }
+        return create(bookId, bytes, fileName, SOURCE_APPLICATION, applicationId, actorId);
+    }
+
+    /** 建任务前的公共门槛：幂等 → 同书一次 → 同一份底本只绑一本书（BR-A3～A5）。 */
+    private ImportResult create(String bookId, byte[] bytes, String fileName, String source,
+                                String applicationId, String actorId) {
         ImportRepository.BookRow book = repo.findBook(bookId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "书目不存在"));
 
-        byte[] bytes = bytesOf(file);
+        String sha = sha256(bytes);
         String key = idempotencyKey(bookId, bytes);
-
         var existing = repo.findByIdempotencyKey(key);
         if (existing.isPresent()) {
-            return new ImportResult(existing.get().id(), existing.get().status(), true);
+            ImportRepository.TaskRow row = existing.get();
+            return new ImportResult(row.id(), row.status(), true, row.source(),
+                    sameAsApplication(row.fileSha256(), applicationId));
         }
         // 同一本书只允许一次完整导入；重导必须先走显式清理，避免章节/单元重复。
         if ("已入库".equals(book.status()) || repo.countUnits(bookId) > 0) {
@@ -111,12 +155,16 @@ public class ImportService {
         if (active.isPresent()) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "该书已有导入任务在队列中，请等待其结束");
         }
+        if (repo.shaUsedByFinishedOtherBook(sha, bookId)) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE,
+                    "该文件已在其它书目导入过，同一份底本只能导入一本书");
+        }
 
         String taskId = UUID.randomUUID().toString();
-        repo.insertTask(taskId, bookId, key, actorId);
+        repo.insertTask(taskId, bookId, key, actorId, source, applicationId, fileName, sha);
         saveFile(taskId, bytes);
         dispatch(taskId);
-        return new ImportResult(taskId, "排队", false);
+        return new ImportResult(taskId, "排队", false, source, sameAsApplication(sha, applicationId));
     }
 
     public ImportRepository.TaskRow task(String taskId) {
@@ -139,7 +187,8 @@ public class ImportService {
         repo.resetTask(taskId);
         repo.bumpAttempt(taskId);
         dispatch(taskId);
-        return new ImportResult(taskId, "排队", false);
+        return new ImportResult(taskId, "排队", false, task.source(),
+                sameAsApplication(task.fileSha256(), task.applicationId()));
     }
 
     /**
@@ -283,6 +332,44 @@ public class ImportService {
         repo.failTask(task.id(), task.stage() == null ? "执行" : task.stage(), "超时");
     }
 
+    /** 任务列表（v0.49）：管理端「任务详情」页的列表数据源，按创建时间倒序；查询本身不写审计。 */
+    public PageResult<Map<String, Object>> listTasks(String status, String bookId, int page, int size) {
+        if (page < 1 || size < 1 || size > PageResult.MAX_SIZE) {
+            throw new BizException(ErrorCode.PAGE_OUT_OF_RANGE, "分页参数越界：page 从 1 起，size 在 1～100 之间");
+        }
+        String selected = status == null || status.isBlank() ? null : status.strip();
+        if (selected != null && !TASK_STATUSES.contains(selected)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "任务状态不合法：" + selected);
+        }
+        String book = bookId == null || bookId.isBlank() ? null : bookId.strip();
+        long total = repo.countTasks(selected, book);
+        int offset = (page - 1) * size;
+        if (offset >= total) {
+            return PageResult.empty(page, size);
+        }
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (ImportRepository.TaskListRow row : repo.findTasks(selected, book, size, offset)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("taskId", row.id());
+            item.put("bookId", row.bookId());
+            item.put("bookName", row.bookName());
+            item.put("status", row.status());
+            item.put("stage", row.stage());
+            item.put("errorKind", row.errorKind());
+            item.put("source", row.source());
+            item.put("applicationId", row.applicationId());
+            item.put("fileName", row.fileName());
+            item.put("progressDone", row.progressDone());
+            item.put("progressTotal", row.progressTotal());
+            item.put("attemptCount", row.attemptCount());
+            item.put("createdAt", row.createdAt());
+            item.put("startedAt", row.startedAt());
+            item.put("finishedAt", row.finishedAt());
+            list.add(item);
+        }
+        return PageResult.of(list, total, page, size);
+    }
+
     /** 导入报告：库内计数 + 存储的六项门禁计数，口径见 FR-118 与 docs/08 §6.3。 */
     public Map<String, Object> report(String taskId) {
         ImportRepository.TaskRow task = task(taskId);
@@ -292,6 +379,12 @@ public class ImportService {
         report.put("status", task.status());
         report.put("stage", task.stage());
         report.put("errorKind", task.errorKind());
+        // 底本来源与可追溯字段（FR-837、FR-841 ⑤）：任取一个任务都能反查到申请、哈希与原名。
+        report.put("source", task.source());
+        report.put("applicationId", task.applicationId());
+        report.put("fileName", task.fileName());
+        report.put("fileSha256", task.fileSha256());
+        report.put("sameAsApplication", sameAsApplication(task.fileSha256(), task.applicationId()));
         report.put("totalUnits", task.totalUnits());
         report.put("dedupCount", task.dedupCount());
         report.put("fragmentCount", task.fragmentCount());
@@ -477,6 +570,7 @@ public class ImportService {
         }
     }
 
+    /** 幂等键沿用既有算法（{@code sha256(bookId + 文件字节)}），换算法会让老任务对不上号（BR-A5）。 */
     private String idempotencyKey(String bookId, byte[] bytes) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -490,6 +584,37 @@ public class ImportService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 不可用", e);
         }
+    }
+
+    private String sha256(byte[] bytes) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(bytes);
+            StringBuilder sb = new StringBuilder();
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    /**
+     * 本次底本是否与申请原文一致（FR-841 ③⑤）。
+     * <p>返回 {@code null} 表示无从比较：没关联申请，或申请本身没带原文（历史申请）。
+     */
+    private Boolean sameAsApplication(String fileSha256, String applicationId) {
+        if (applicationId == null || fileSha256 == null) {
+            return null;
+        }
+        return repo.applicationFileSha256(applicationId)
+                .map(applicationSha -> applicationSha.equals(fileSha256))
+                .orElse(null);
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void saveFile(String taskId, byte[] bytes) {

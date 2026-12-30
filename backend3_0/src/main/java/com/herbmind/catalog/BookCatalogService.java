@@ -3,11 +3,13 @@ package com.herbmind.catalog;
 import com.herbmind.auth.AuthPrincipal;
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
+import com.herbmind.ingestion.ImportService;
 import com.herbmind.security.AuditLogWriter;
 import com.herbmind.security.ContentSafetyService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,6 +26,8 @@ import java.util.UUID;
  *   <li>通过前逐项核对目录与版本，缺项点名拒绝（FR-105）。</li>
  *   <li>驳回理由必填；驳回后重提生成新行，旧行不覆盖（FR-102、FR-106）。</li>
  * </ul>
+ * <p>底本口径（FR-831～841）：新提交必须携带 .docx 书籍原文；检测适配器未接入时，
+ * 管理员可勾选人工核验放行，但 {@code check_status} 不改写——库里始终留着"从未检测"这一事实。
  */
 @Service
 public class BookCatalogService {
@@ -35,13 +39,18 @@ public class BookCatalogService {
     private final ContentSafetyService safety;
     private final AuditLogWriter audit;
     private final TransactionTemplate tx;
+    private final ApplicationFileStore files;
+    private final ImportService imports;
 
     public BookCatalogService(BookApplicationRepository repo, ContentSafetyService safety,
-                              AuditLogWriter audit, PlatformTransactionManager txManager) {
+                              AuditLogWriter audit, PlatformTransactionManager txManager,
+                              ApplicationFileStore files, ImportService imports) {
         this.repo = repo;
         this.safety = safety;
         this.audit = audit;
         this.tx = new TransactionTemplate(txManager);
+        this.files = files;
+        this.imports = imports;
     }
 
     public record SubmitRequest(String title, String author, String dynasty, String edition,
@@ -54,7 +63,46 @@ public class BookCatalogService {
     public record CreateBookRequest(String name, String author, String dynasty, String edition) {
     }
 
-    /** 学习者提交：字段先校验，再送检；检测不可用时落"待检"，不阻断本人继续使用（FR-901、FR-902）。 */
+    /**
+     * 学习者提交（新入口，FR-831／832）：书籍原文必填。
+     * <p>字段校验 → 正文送检 → 底本落盘 → 落行。落盘放在送检之后、写库之前：
+     * 被拦截的申请不会留下无主文件；写库失败则回删刚落的文件。
+     */
+    public Map<String, Object> submit(SubmitRequest request, MultipartFile file, AuthPrincipal principal) {
+        requireLogin(principal);
+        SubmitRequest body = request == null ? new SubmitRequest(null, null, null, null, null, null) : request;
+        String title = required(body.title(), "书名", 200);
+        String author = required(body.author(), "作者", 100);
+        String dynasty = optional(body.dynasty(), "朝代", 50);
+        String edition = required(body.edition(), "版本", 200);
+        String catalog = required(body.catalog(), "目录", 0);
+        String purpose = required(body.purpose(), "用途说明", 0);
+
+        String id = UUID.randomUUID().toString();
+        ApplicationFileStore.Stored stored = files.store(file, id);
+        try {
+            ContentSafetyService.Verdict verdict = safety.check(
+                    ContentSafetyService.SCENE_BOOK_APPLICATION,
+                    String.join("\n", title, author, dynasty == null ? "" : dynasty, edition, catalog, purpose),
+                    principal.userId());
+            if (ContentSafetyService.BLOCK.equals(verdict.result())) {
+                throw new BizException(ErrorCode.CONTENT_REJECTED, "内容含违规信息，请修改后重新提交");
+            }
+            repo.insertApplication(id, principal.userId(), title, author, dynasty, edition,
+                    catalog, purpose, verdict.result(), stored);
+        } catch (RuntimeException e) {
+            files.delete(stored.relativePath());
+            throw e;
+        }
+        BookApplicationRepository.ApplicationRow row = repo.findById(id)
+                .orElseThrow(() -> new BizException(ErrorCode.INTERNAL_ERROR, "申请写入后未能读取"));
+        return applicationView(row, false);
+    }
+
+    /**
+     * 学习者提交（旧入口，仅保留一个版本周期，FR-840）：不带底本，其余校验与新入口一致。
+     * <p>迁移前提交的历史申请走的也是这条链路，所以这里不要求文件。
+     */
     public Map<String, Object> submit(SubmitRequest request, AuthPrincipal principal) {
         requireLogin(principal);
         SubmitRequest body = request == null ? new SubmitRequest(null, null, null, null, null, null) : request;
@@ -75,7 +123,7 @@ public class BookCatalogService {
 
         String id = UUID.randomUUID().toString();
         repo.insertApplication(id, principal.userId(), title, author, dynasty, edition,
-                catalog, purpose, verdict.result());
+                catalog, purpose, verdict.result(), null);
         BookApplicationRepository.ApplicationRow row = repo.findById(id)
                 .orElseThrow(() -> new BizException(ErrorCode.INTERNAL_ERROR, "申请写入后未能读取"));
         return applicationView(row, false);
@@ -90,11 +138,14 @@ public class BookCatalogService {
         return list;
     }
 
-    /** 管理员队列：只给检测通过的记录；状态参数可筛待审／通过／驳回（FR-802、FR-902）。 */
-    public List<Map<String, Object>> queue(String status) {
+    /**
+     * 管理员队列。默认只给检测通过的记录（兼容既有口径，FR-902）；
+     * {@code includePending=true} 时连"待检"一起给出——检测适配器未接入期间，管理员只能靠人工核验放行（FR-834）。
+     */
+    public List<Map<String, Object>> queue(String status, boolean includePending) {
         String selected = normalize(status, APPLICATION_STATUSES, "申请状态");
         List<Map<String, Object>> list = new ArrayList<>();
-        for (BookApplicationRepository.ApplicationRow row : repo.findQueue(selected)) {
+        for (BookApplicationRepository.ApplicationRow row : repo.findQueue(selected, includePending)) {
             list.add(applicationView(row, true));
         }
         return list;
@@ -103,20 +154,25 @@ public class BookCatalogService {
     /**
      * 通过并建书目：状态、检测门槛、字段完整性三道检查都过了才写。
      * <p>更新申请、建书目与审计在同一事务：操作成功而审计缺失会让 FR-806 的轨迹断掉（docs/05 §11.11）。
+     * <p>{@code importNow=true} 时紧接着用申请的书籍原文发起导入（FR-836），不经过第二次上传；
+     * 导入是异步技术过程，失败不回滚审核结论（BR-A7），失败原因随 {@code importError} 返回，页面可重试。
      */
-    public Map<String, Object> approve(String applicationId, AuthPrincipal principal) {
+    public Map<String, Object> approve(String applicationId, boolean importNow, boolean manualConfirm,
+                                       AuthPrincipal principal) {
         requireLogin(principal);
         BookApplicationRepository.ApplicationRow row = load(applicationId);
         if (!"待审".equals(row.status())) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "只有待审的申请可以通过");
         }
-        if (!ContentSafetyService.PASS.equals(row.checkStatus())) {
-            throw new BizException(ErrorCode.ILLEGAL_STATE, "申请尚未通过内容安全检测，不能审核");
-        }
+        requireManualConfirm(row, manualConfirm);
         List<String> missing = missingForApproval(row);
         if (!missing.isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID,
                     "申请缺少" + String.join("、", missing) + "，不能通过");
+        }
+        if (importNow && isBlank(row.filePath())) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE,
+                    "该申请未携带书籍原文，不能直接导入；通过后请到书目页手工上传");
         }
 
         String bookId = UUID.randomUUID().toString();
@@ -126,9 +182,13 @@ public class BookCatalogService {
             }
             repo.insertBook(bookId, applicationId, row.title(), row.author(), row.dynasty(),
                     row.edition(), "待导入");
+            if (manualConfirm) {
+                recordManualConfirm(row, principal);
+            }
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("bookId", bookId);
             detail.put("title", row.title());
+            detail.put("importNow", importNow);
             audit.record(principal.userId(), "书目申请通过", "book_application", applicationId,
                     "成功", detail);
         });
@@ -138,11 +198,82 @@ public class BookCatalogService {
         data.put("status", "通过");
         data.put("bookId", bookId);
         data.put("bookStatus", "待导入");
+        if (importNow) {
+            try {
+                ImportService.ImportResult result = imports.submitFromApplication(bookId, applicationId,
+                        row.fileName(), files.read(row.filePath()), principal.userId());
+                data.put("importTaskId", result.taskId());
+                data.put("importStatus", result.status());
+            } catch (BizException e) {
+                data.put("importError", e.getMessage());
+            }
+        }
         return data;
     }
 
-    /** 驳回：理由必填；驳回后学习者可重提，旧记录保留（FR-102、FR-106）。 */
-    public Map<String, Object> reject(String applicationId, RejectRequest request, AuthPrincipal principal) {
+    /**
+     * 已通过但尚未导入的申请补做导入（FR-836／FR-841，docs/05 §10.3）。
+     * <p>两个入口共用一个端点：{@code file} 为空＝用申请原文（{@code source=申请}），
+     * 带文件＝管理员用自己的文件（{@code source=手工上传}，回填 {@code application_id} 供对照，申请原文不删不改）。
+     * <p>幂等沿用导入侧口径：同一本书 + 同一份文件重复点击返回首个任务。
+     */
+    public Map<String, Object> importFromApplication(String applicationId, MultipartFile file,
+                                                     AuthPrincipal principal) {
+        requireLogin(principal);
+        BookApplicationRepository.ApplicationRow row = load(applicationId);
+        if (!"通过".equals(row.status())) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE, "只有已通过的申请可以导入");
+        }
+        BookApplicationRepository.BookRow book = repo.findBookByApplication(applicationId)
+                .orElseThrow(() -> new BizException(ErrorCode.ILLEGAL_STATE,
+                        "该申请尚未建书，请先通过申请"));
+
+        boolean useApplicationFile = file == null || file.isEmpty();
+        ImportService.ImportResult result = useApplicationFile
+                ? submitApplicationFile(book.id(), row, principal)
+                : imports.submit(book.id(), file, principal.userId(), applicationId);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("applicationId", applicationId);
+        data.put("bookId", book.id());
+        data.put("taskId", result.taskId());
+        data.put("status", result.status());
+        data.put("idempotent", result.idempotent());
+        data.put("source", result.source());
+        data.put("sameAsApplication", result.sameAsApplication());
+        return data;
+    }
+
+    private ImportService.ImportResult submitApplicationFile(String bookId,
+                                                             BookApplicationRepository.ApplicationRow row,
+                                                             AuthPrincipal principal) {
+        if (isBlank(row.filePath())) {
+            throw new BizException(ErrorCode.ILLEGAL_STATE,
+                    "该申请未携带书籍原文，请到书目页手工上传底本");
+        }
+        return imports.submitFromApplication(bookId, row.id(), row.fileName(),
+                files.read(row.filePath()), principal.userId());
+    }
+
+    /** 学习者下载自己的书籍原文：只能取本人申请（FR-833）。 */
+    public ApplicationFileStore.Download downloadForApplicant(String applicationId, AuthPrincipal principal) {
+        requireLogin(principal);
+        BookApplicationRepository.ApplicationRow row = load(applicationId);
+        if (!principal.userId().equals(row.applicantId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "只能查看本人申请的书籍原文");
+        }
+        return files.download(row.filePath(), row.fileName());
+    }
+
+    /** 管理员下载任意申请的书籍原文（FR-833）。 */
+    public ApplicationFileStore.Download downloadForAdmin(String applicationId) {
+        BookApplicationRepository.ApplicationRow row = load(applicationId);
+        return files.download(row.filePath(), row.fileName());
+    }
+
+    /** 驳回：理由必填；驳回后学习者可重提，旧记录保留（FR-102、FR-106）。检测门槛与通过同口径（FR-834）。 */
+    public Map<String, Object> reject(String applicationId, RejectRequest request, boolean manualConfirm,
+                                      AuthPrincipal principal) {
         requireLogin(principal);
         String reason = request == null ? "" : trim(request.reason());
         if (reason.isEmpty()) {
@@ -152,13 +283,14 @@ public class BookCatalogService {
         if (!"待审".equals(row.status())) {
             throw new BizException(ErrorCode.ILLEGAL_STATE, "只有待审的申请可以驳回");
         }
-        if (!ContentSafetyService.PASS.equals(row.checkStatus())) {
-            throw new BizException(ErrorCode.ILLEGAL_STATE, "申请尚未通过内容安全检测，不能审核");
-        }
+        requireManualConfirm(row, manualConfirm);
 
         tx.executeWithoutResult(status -> {
             if (repo.markRejected(applicationId, reason, principal.userId()) == 0) {
                 throw new BizException(ErrorCode.ILLEGAL_STATE, "申请状态已变化，请刷新后重试");
+            }
+            if (manualConfirm) {
+                recordManualConfirm(row, principal);
             }
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("reason", reason);
@@ -241,7 +373,32 @@ public class BookCatalogService {
         data.put("checkStatus", row.checkStatus());
         data.put("submittedAt", row.submittedAt());
         data.put("reviewedAt", row.reviewedAt());
+        data.put("fileName", row.fileName());
+        data.put("fileSize", row.fileSize());
+        data.put("fileSha256", row.fileSha256());
+        data.put("fileUploadedAt", row.fileUploadedAt());
         return data;
+    }
+
+    /**
+     * 人工核验门槛（FR-834）：检测适配器未接入、{@code check_status='待检'} 时，通过／驳回都必须显式确认。
+     * <p>已检测通过的申请不需要确认；库里"待检"这一事实不因放行而改写（N-06）。
+     */
+    private void requireManualConfirm(BookApplicationRepository.ApplicationRow row, boolean manualConfirm) {
+        if (ContentSafetyService.PASS.equals(row.checkStatus()) || manualConfirm) {
+            return;
+        }
+        throw new BizException(ErrorCode.ILLEGAL_STATE,
+                "申请尚未通过内容安全检测（待检），需勾选「我已人工核验」后才能审核");
+    }
+
+    private void recordManualConfirm(BookApplicationRepository.ApplicationRow row, AuthPrincipal principal) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("applicationId", row.id());
+        detail.put("checkStatus", row.checkStatus());
+        detail.put("note", "内容安全检测适配器未接入，管理员人工核验后放行");
+        audit.record(principal.userId(), "CONTENT_SAFETY_MANUAL_CONFIRM", "book_application", row.id(),
+                "人工核验", detail);
     }
 
     private BookApplicationRepository.ApplicationRow load(String applicationId) {

@@ -4,7 +4,18 @@
  * 只封装后端**真实存在**的方法；文档里没有的一律不造。
  * 字段名与文档逐字对齐（含后端拼写，如 `naturePrefillRate`）。
  */
-import { http, request, setSession, clearSession, getUser, type AdminUser } from './client'
+import {
+  http,
+  request,
+  setSession,
+  clearSession,
+  getUser,
+  getToken,
+  API_BASE,
+  ApiError,
+  ERR,
+  type AdminUser
+} from './client'
 
 /* ────────────────────────── 通用 ────────────────────────── */
 
@@ -74,11 +85,21 @@ export interface BookApplication {
   checkStatus: CheckStatus
   submittedAt: string
   reviewedAt: string | null
+  /** 申请携带的书籍原文（FR-831～833）；历史申请没有文件，四项为 null */
+  fileName: string | null
+  fileSize: number | null
+  fileSha256: string | null
+  fileUploadedAt: string | null
 }
 
-/** 3.2.1 申请队列：只返回内容检测通过的申请（checkStatus=通过），待检的不可见 */
-export function listApplications(status?: ApplicationStatus | '') {
-  return http.get<BookApplication[]>('/admin/book-applications', { status })
+/**
+ * 3.2.1 申请队列
+ *
+ * 默认只返回内容检测通过的申请；`includePending=true` 时把「待检」也一并给出（FR-834）。
+ * 检测适配器未接入前，只有带上待检项，管理员才有活可干。
+ */
+export function listApplications(status?: ApplicationStatus | '', includePending = false) {
+  return http.get<BookApplication[]>('/admin/book-applications', { status, includePending })
 }
 
 export interface ApproveResult {
@@ -86,11 +107,27 @@ export interface ApproveResult {
   status: '通过'
   bookId: string
   bookStatus: string
+  /** importNow=true 且导入受理成功时返回（FR-835） */
+  importTaskId?: string
+  importStatus?: TaskStatus
+  /** 审核已通过但导入没受理成功时的原因；不影响审核结论，可到书目页重试（BR-A7、FR-839） */
+  importError?: string
 }
 
-/** 3.2.2 通过申请（无请求体；当前版本会被 3005 拦住，见文档 §5.5） */
-export function approveApplication(applicationId: string) {
-  return http.post<ApproveResult>(`/admin/book-applications/${applicationId}/approve`)
+/**
+ * 3.2.2 通过申请（FR-835）
+ *
+ * @param importNow     通过后直接用申请原文发起导入
+ * @param manualConfirm 人工核验确认；申请为「待检」时必填，否则返回 3005（FR-834）
+ */
+export function approveApplication(
+  applicationId: string,
+  opts: { importNow?: boolean; manualConfirm?: boolean } = {}
+) {
+  return request<ApproveResult>(`/admin/book-applications/${encodeURIComponent(applicationId)}/approve`, {
+    method: 'POST',
+    query: { importNow: opts.importNow ?? false, manualConfirm: opts.manualConfirm ?? false }
+  })
 }
 
 export interface RejectResult {
@@ -99,9 +136,55 @@ export interface RejectResult {
   rejectReason: string
 }
 
-/** 3.2.3 驳回申请（reason 必填） */
-export function rejectApplication(applicationId: string, reason: string) {
-  return http.post<RejectResult>(`/admin/book-applications/${applicationId}/reject`, { reason })
+/** 3.2.3 驳回申请（reason 必填；「待检」申请同样要先人工核验，FR-834） */
+export function rejectApplication(applicationId: string, reason: string, manualConfirm = false) {
+  return request<RejectResult>(`/admin/book-applications/${encodeURIComponent(applicationId)}/reject`, {
+    method: 'POST',
+    query: { manualConfirm },
+    body: { reason }
+  })
+}
+
+export interface ApplicationImportResult {
+  applicationId: string
+  bookId: string
+  taskId: string
+  status: TaskStatus
+  idempotent: boolean
+  source: ImportSource
+  /** 本次底本是否与申请原文一致；null = 无从比较 */
+  sameAsApplication: boolean | null
+}
+
+/**
+ * 3.2.5 已通过申请的补做导入（FR-836／FR-841）
+ *
+ * 不传文件 = 用申请携带的书籍原文导入；传文件 = 用自己的文件导入，
+ * 申请原文保留不动，只回填申请标识供对照。
+ */
+export function importApplication(applicationId: string, file?: File) {
+  const form = new FormData()
+  if (file) form.append('file', file)
+  return request<ApplicationImportResult>(
+    `/admin/book-applications/${encodeURIComponent(applicationId)}/import`,
+    { method: 'POST', body: form, timeoutMs: 120_000 }
+  )
+}
+
+/** 3.2.6 下载申请原文（FR-833）：鉴权端点，不能直接把 URL 塞进 `<a href>` */
+export async function downloadApplicationFile(applicationId: string, fileName: string | null): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/book-applications/${encodeURIComponent(applicationId)}/file`, {
+    headers: { Authorization: `Bearer ${getToken()}` }
+  })
+  if (!res.ok) {
+    throw new ApiError(ERR.NOT_FOUND, res.status === 404 ? '书籍原文不存在' : '书籍原文下载失败')
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName || '书籍原文.docx'
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export type BookStatus = '待导入' | '已入库' | '已停用'
@@ -138,6 +221,26 @@ export type TaskStatus =
   | '已完成'
   | '失败'
   | '已取消'
+
+/** 任务列表行（v0.49 新增列表接口）：只带列表页要展示的字段，`bookName` 由后端左连 book 取 */
+export interface ImportTaskRow {
+  taskId: string
+  bookId: string
+  bookName: string | null
+  status: TaskStatus
+  stage: string | null
+  errorKind: ErrorKind | null
+  source: ImportSource
+  applicationId: string | null
+  fileName: string | null
+  progressDone: number
+  progressTotal: number
+  attemptCount: number
+  createdAt: string | null
+  startedAt: string | null
+  finishedAt: string | null
+}
+
 export type ErrorKind =
   | '质检缺项'
   | '业务校验'
@@ -170,29 +273,54 @@ export interface ImportTask {
   createdAt: string
   startedAt: string | null
   finishedAt: string | null
+  /** 底本来源：申请 / 手工上传（FR-837） */
+  source: ImportSource
+  applicationId: string | null
+  fileName: string | null
+  fileSha256: string | null
 }
+
+export type ImportSource = '申请' | '手工上传'
 
 export interface CreateTaskResult {
   taskId: string
   status: TaskStatus
   /** true = 同一本书同一份文件重复提交，返回的是原任务 */
   idempotent: boolean
+  source: ImportSource
+  /** 与申请原文的哈希是否一致；null = 无从比较（没关联申请或申请没带原文） */
+  sameAsApplication: boolean | null
 }
 
 /**
- * 3.3.1 上传底本并导入（multipart：bookId + file）
+ * 3.3.1 上传底本并导入（multipart：bookId + file [+ applicationId]）
  *
  * 已改为异步（FR-851）：接口只做校验与落盘，立即返回"排队"；执行进度用
  * {@link getImportTask} 轮询任务详情查看。
+ *
+ * `applicationId` 是"用自己的文件导入"时的申请对照（FR-841 ②）：只回填来源，不覆盖申请原文。
  */
-export function createImportTask(bookId: string, file: File) {
+export function createImportTask(bookId: string, file: File, applicationId?: string) {
   const form = new FormData()
   form.append('bookId', bookId)
   form.append('file', file)
+  if (applicationId) form.append('applicationId', applicationId)
   return request<CreateTaskResult>('/admin/import-tasks', {
     method: 'POST',
     body: form,
     timeoutMs: 60_000
+  })
+}
+
+/** 3.3.2 任务列表（v0.49）：按创建时间倒序，`status`／`bookId` 可空不筛 */
+export function listImportTasks(
+  query: { status?: TaskStatus | ''; bookId?: string; page?: number; size?: number } = {}
+) {
+  return http.get<Page<ImportTaskRow>>('/admin/import-tasks', {
+    status: query.status || undefined,
+    bookId: query.bookId || undefined,
+    page: query.page ?? 1,
+    size: query.size ?? 20
   })
 }
 
@@ -224,6 +352,8 @@ export interface ImportReport extends ImportTask {
   natureCounts: Record<string, number>
   unmatchedFormulas: string[]
   structureWarning: string | null
+  /** 底本是否与申请原文一致（FR-841 ⑤）；null = 无从比较 */
+  sameAsApplication: boolean | null
   /** 七项门禁：切分／结构／性质／实体／出处／碰撞／质检 → 结论文本（不是布尔） */
   gates: Record<string, string>
 }

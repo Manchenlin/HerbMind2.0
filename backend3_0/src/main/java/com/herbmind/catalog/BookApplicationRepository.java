@@ -19,7 +19,8 @@ public class BookApplicationRepository {
 
     private static final String APPLICATION_COLUMNS =
             "id, applicant_id, title, author, dynasty, edition, catalog, purpose, status,"
-                    + " reject_reason, reviewer, reviewed_at, check_status, submitted_at";
+                    + " reject_reason, reviewer, reviewed_at, check_status, submitted_at,"
+                    + " file_name, file_path, file_size, file_sha256, file_uploaded_at";
 
     private final JdbcTemplate jdbc;
 
@@ -31,7 +32,8 @@ public class BookApplicationRepository {
                                  String dynasty, String edition, String catalog, String purpose,
                                  String status, String rejectReason, String reviewer,
                                  OffsetDateTime reviewedAt, String checkStatus,
-                                 OffsetDateTime submittedAt) {
+                                 OffsetDateTime submittedAt, String fileName, String filePath,
+                                 Long fileSize, String fileSha256, OffsetDateTime fileUploadedAt) {
     }
 
     public record BookRow(String id, String applicationId, String name, String author,
@@ -41,10 +43,16 @@ public class BookApplicationRepository {
 
     public void insertApplication(String id, String applicantId, String title, String author,
                                   String dynasty, String edition, String catalog, String purpose,
-                                  String checkStatus) {
+                                  String checkStatus, ApplicationFileStore.Stored file) {
         jdbc.update("INSERT INTO book_application (id, applicant_id, title, author, dynasty, edition,"
-                        + " catalog, purpose, check_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                id, applicantId, title, author, dynasty, edition, catalog, purpose, checkStatus);
+                        + " catalog, purpose, check_status, file_name, file_path, file_size,"
+                        + " file_sha256, file_uploaded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                id, applicantId, title, author, dynasty, edition, catalog, purpose, checkStatus,
+                file == null ? null : file.fileName(),
+                file == null ? null : file.relativePath(),
+                file == null ? null : file.size(),
+                file == null ? null : file.sha256(),
+                file == null ? null : file.uploadedAt());
     }
 
     public Optional<ApplicationRow> findById(String id) {
@@ -60,39 +68,45 @@ public class BookApplicationRepository {
                 BookApplicationRepository::mapApplication, applicantId);
     }
 
-    /** 审核队列：只取检测通过的记录，待检对管理员不可见（FR-902、DR-09）。 */
-    public List<ApplicationRow> findQueue(String status) {
+    /**
+     * 审核队列。默认只取检测通过的记录（FR-902 的既有口径）；{@code includePending=true} 时把"待检"一并给出，
+     * 供管理员人工核验放行（FR-834）——检测适配器接入前，这是队列唯一可见的来源。
+     */
+    public List<ApplicationRow> findQueue(String status, boolean includePending) {
+        String gate = includePending ? "" : " AND check_status = '通过'";
         if (status == null) {
             return jdbc.query("SELECT " + APPLICATION_COLUMNS + " FROM book_application"
-                            + " WHERE check_status = '通过' ORDER BY submitted_at ASC, id",
+                            + " WHERE 1 = 1" + gate + " ORDER BY submitted_at ASC, id",
                     BookApplicationRepository::mapApplication);
         }
         return jdbc.query("SELECT " + APPLICATION_COLUMNS + " FROM book_application"
-                        + " WHERE check_status = '通过' AND status = ? ORDER BY submitted_at ASC, id",
+                        + " WHERE status = ?" + gate + " ORDER BY submitted_at ASC, id",
                 BookApplicationRepository::mapApplication, status);
     }
 
     /**
-     * 通过：条件更新把"仍在待审且已检测通过"绑在一次写入里，并发重复审核只会有一次生效。
+     * 通过：条件更新把"仍在待审"绑在一次写入里，并发重复审核只会有一次生效。
+     * <p>这里不再限定 {@code check_status = '通过'}：人工核验放行后库里仍保留"待检"这一事实（FR-834），
+     * 放行门槛由服务层判断并写审计，数据库约束不能比业务口径更严。
      *
      * @return 受影响行数；0 表示状态已变化
      */
     public int markApproved(String id, String reviewerId) {
         return jdbc.update("UPDATE book_application SET status = '通过', reviewer = ?,"
                         + " reviewed_at = now(), reject_reason = NULL"
-                        + " WHERE id = ? AND status = '待审' AND check_status = '通过'",
+                        + " WHERE id = ? AND status = '待审'",
                 reviewerId, id);
     }
 
     /**
-     * 驳回：理由已由服务层校验非空，这里只做状态与检测门槛。
+     * 驳回：理由已由服务层校验非空，这里只做状态门槛（同上，检测门槛在服务层）。
      *
      * @return 受影响行数；0 表示状态已变化
      */
     public int markRejected(String id, String reason, String reviewerId) {
         return jdbc.update("UPDATE book_application SET status = '驳回', reject_reason = ?,"
                         + " reviewer = ?, reviewed_at = now()"
-                        + " WHERE id = ? AND status = '待审' AND check_status = '通过'",
+                        + " WHERE id = ? AND status = '待审'",
                 reason, reviewerId, id);
     }
 
@@ -121,13 +135,22 @@ public class BookApplicationRepository {
                 BookApplicationRepository::mapBook, id).stream().findFirst();
     }
 
+    /** 申请建出的书目（一申请一书，{@code uq_book_application} 保证唯一）。 */
+    public Optional<BookRow> findBookByApplication(String applicationId) {
+        return jdbc.query("SELECT id, application_id, name, author, dynasty, edition, status, created_at"
+                        + " FROM book WHERE application_id = ?",
+                BookApplicationRepository::mapBook, applicationId).stream().findFirst();
+    }
+
     private static ApplicationRow mapApplication(ResultSet rs, int rowNum) throws SQLException {
         return new ApplicationRow(rs.getString("id"), rs.getString("applicant_id"),
                 rs.getString("title"), rs.getString("author"), rs.getString("dynasty"),
                 rs.getString("edition"), rs.getString("catalog"), rs.getString("purpose"),
                 rs.getString("status"), rs.getString("reject_reason"), rs.getString("reviewer"),
                 rs.getObject("reviewed_at", OffsetDateTime.class), rs.getString("check_status"),
-                rs.getObject("submitted_at", OffsetDateTime.class));
+                rs.getObject("submitted_at", OffsetDateTime.class), rs.getString("file_name"),
+                rs.getString("file_path"), rs.getObject("file_size", Long.class),
+                rs.getString("file_sha256"), rs.getObject("file_uploaded_at", OffsetDateTime.class));
     }
 
     private static BookRow mapBook(ResultSet rs, int rowNum) throws SQLException {

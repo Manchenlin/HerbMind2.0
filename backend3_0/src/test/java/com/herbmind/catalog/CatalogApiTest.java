@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.herbmind.auth.AuthPrincipal;
 import com.herbmind.auth.AuthTestSupport;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,11 +14,17 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,12 +35,13 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * L2：书目申请六个端点（docs/08 的 M-04 用例）。
- * <p>队列只显示检测通过的申请，所以"审核"用例都直接改 {@code check_status}，
- * 不假装检测接口已经接通；真实检测属 M-13，本轮记为未验。
+ * L2：书目申请端点（docs/08 的 M-04 用例）。
+ * <p>队列默认只显示检测通过的申请，所以"审核"用例要么直接改 {@code check_status}，
+ * 要么走"人工核验"（FR-834）；真实检测属 M-13，本轮记为未验。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@TestPropertySource(properties = "herbmind.import.upload-dir=./target/test-imports")
 class CatalogApiTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -46,6 +54,10 @@ class CatalogApiTest {
     private JdbcTemplate jdbc;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private com.herbmind.ingestion.ImportRepository importRepo;
+    @Autowired
+    private com.herbmind.governance.ConflictWriter conflicts;
 
     private final List<String> applicationIds = new ArrayList<>();
     private final List<String> bookIds = new ArrayList<>();
@@ -67,6 +79,10 @@ class CatalogApiTest {
     @AfterEach
     void cleanUp() {
         for (String bookId : bookIds) {
+            // 审核通过后可能已经真跑过导入，先清内容再删书，否则外键会挡住（与 ImportApiTest 同序）。
+            conflicts.deleteByBook(bookId);
+            importRepo.deleteBookContent(bookId);
+            jdbc.update("DELETE FROM import_task WHERE book_id = ?", bookId);
             jdbc.update("DELETE FROM book WHERE id = ?", bookId);
         }
         for (String id : applicationIds) {
@@ -75,6 +91,8 @@ class CatalogApiTest {
         }
         bookIds.clear();
         applicationIds.clear();
+        // 审核通过后可能真跑过导入，会 upsert 药味；不清理会与后面按名插入 herb 的用例撞唯一键。
+        jdbc.update("DELETE FROM herb WHERE id NOT IN (SELECT herb_id FROM formula_herb)");
         for (String userId : extraUserIds) {
             AuthTestSupport.delete(jdbc, userId);
         }
@@ -304,6 +322,242 @@ class CatalogApiTest {
                 JSON.writeValueAsString(body));
         assertThat(forbidden.getResponse().getStatus()).isEqualTo(403);
         assertThat(json(forbidden).path("code").asInt()).isEqualTo(2002);
+    }
+
+    @Test
+    @DisplayName("提交申请（multipart）：书籍原文落盘，四要素入库")
+    void multipartSubmitStoresBookFile() throws Exception {
+        JsonNode data = submitWithFile(learnerToken, "mini-带文件-甲", "第一章", "人民卫生出版社");
+
+        String id = data.path("applicationId").asText();
+        assertThat(data.path("fileName").asText()).isEqualTo("伤寒论.docx");
+        assertThat(data.path("fileSize").asLong()).isGreaterThan(0);
+        assertThat(data.path("fileSha256").asText()).hasSize(64);
+        assertThat(data.path("fileUploadedAt").asText()).isNotBlank();
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT file_name, file_path, file_size, file_sha256,"
+                + " file_uploaded_at FROM book_application WHERE id = ?", id);
+        assertThat(row.get("file_path")).asString().startsWith("applications/").endsWith(".docx");
+        assertThat(row.get("file_uploaded_at")).isNotNull();
+    }
+
+    @Test
+    @DisplayName("提交申请：非 docx 与假 docx 都被服务端拒绝（1001），不产生记录")
+    void submitRejectsWrongFile() throws Exception {
+        MvcResult pdf = submitMultipartRaw(learnerToken, "mini-坏格式-甲",
+                new MockMultipartFile("file", "伤寒论.pdf", "application/pdf",
+                        "not a docx".getBytes(StandardCharsets.UTF_8)));
+        assertThat(json(pdf).path("code").asInt()).isEqualTo(1001);
+        assertThat(json(pdf).path("msg").asText()).contains(".docx");
+
+        // 改了扩展名的 PDF：容器校验（ZIP 魔数 + word/document.xml）会拦住。
+        MvcResult fake = submitMultipartRaw(learnerToken, "mini-假格式-甲",
+                new MockMultipartFile("file", "伤寒论.docx", "application/octet-stream",
+                        "not a zip".getBytes(StandardCharsets.UTF_8)));
+        assertThat(json(fake).path("code").asInt()).isEqualTo(1001);
+
+        assertThat(count("SELECT count(*) FROM book_application WHERE applicant_id = ?",
+                learner.userId())).isZero();
+    }
+
+    @Test
+    @DisplayName("提交申请：multipart 不带文件返回 1001")
+    void submitRequiresFile() throws Exception {
+        MvcResult result = submitMultipartRaw(learnerToken, "mini-缺文件-甲", null);
+
+        assertThat(json(result).path("code").asInt()).isEqualTo(1001);
+        assertThat(json(result).path("msg").asText()).contains("书籍原文");
+        assertThat(count("SELECT count(*) FROM book_application WHERE applicant_id = ?",
+                learner.userId())).isZero();
+    }
+
+    @Test
+    @DisplayName("人工核验：待检申请勾选后可放行，并直接以申请原文建导入任务")
+    void manualConfirmApprovesAndImportsFromApplication() throws Exception {
+        String id = submitWithFile(learnerToken, "mini-核验-甲", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+
+        assertThat(json(approve(id, false, false)).path("code").asInt()).isEqualTo(3005);
+
+        JsonNode approved = json(approve(id, true, true)).path("data");
+        assertThat(approved.path("status").asText()).isEqualTo("通过");
+        String bookId = approved.path("bookId").asText();
+        bookIds.add(bookId);
+        String taskId = approved.path("importTaskId").asText();
+        assertThat(taskId).isNotBlank();
+
+        // 放行不改写检测结论：库里仍是"待检"，审计留下人工核验记录。
+        assertThat(jdbc.queryForObject("SELECT check_status FROM book_application WHERE id = ?",
+                String.class, id)).isEqualTo("待检");
+        assertThat(count("SELECT count(*) FROM audit_log WHERE action = 'CONTENT_SAFETY_MANUAL_CONFIRM'"
+                + " AND target_id = ? AND actor_id = ?", id, admin.userId())).isEqualTo(1);
+
+        Map<String, Object> task = jdbc.queryForMap("SELECT source, application_id, file_name, file_sha256"
+                + " FROM import_task WHERE id = ?", taskId);
+        assertThat(task.get("source")).isEqualTo("申请");
+        assertThat(task.get("application_id")).isEqualTo(id);
+        assertThat(task.get("file_name")).isEqualTo("伤寒论.docx");
+        assertThat(task.get("file_sha256")).isNotNull();
+        awaitTask(taskId);
+
+        JsonNode report = json(get("/api/admin/import-tasks/" + taskId + "/report", adminToken)).path("data");
+        assertThat(report.path("source").asText()).isEqualTo("申请");
+        assertThat(report.path("applicationId").asText()).isEqualTo(id);
+        assertThat(report.path("sameAsApplication").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("从申请补做导入：重复点击返回首个任务（幂等）")
+    void importFromApplicationIsIdempotent() throws Exception {
+        String id = submitWithFile(learnerToken, "mini-补导入-甲", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+        JsonNode approved = json(approve(id, false, true)).path("data");
+        bookIds.add(approved.path("bookId").asText());
+
+        JsonNode first = json(importFromApplication(id, null)).path("data");
+        String taskId = first.path("taskId").asText();
+        assertThat(taskId).isNotBlank();
+        assertThat(first.path("source").asText()).isEqualTo("申请");
+        awaitTask(taskId);
+
+        JsonNode second = json(importFromApplication(id, null)).path("data");
+        assertThat(second.path("taskId").asText()).isEqualTo(taskId);
+        assertThat(second.path("idempotent").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("用自己的文件导入：来源记手工上传、与申请原文比对一致，申请原文仍可下载")
+    void manualUploadKeepsApplicationFile() throws Exception {
+        String id = submitWithFile(learnerToken, "mini-手工-甲", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+        JsonNode approved = json(approve(id, false, true)).path("data");
+        bookIds.add(approved.path("bookId").asText());
+
+        MockMultipartFile sameFile = new MockMultipartFile("file", "伤寒论-我自己的.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
+        JsonNode data = json(importFromApplication(id, sameFile)).path("data");
+        String taskId = data.path("taskId").asText();
+        assertThat(data.path("source").asText()).isEqualTo("手工上传");
+        assertThat(data.path("sameAsApplication").asBoolean()).isTrue();
+        awaitTask(taskId);
+
+        assertThat(jdbc.queryForObject("SELECT source FROM import_task WHERE id = ?", String.class, taskId))
+                .isEqualTo("手工上传");
+        // 申请原文没有被覆盖或删除（FR-841 ④）。
+        assertThat(jdbc.queryForObject("SELECT file_path FROM book_application WHERE id = ?", String.class, id))
+                .isNotNull();
+        MvcResult stillThere = mockMvc.perform(
+                MockMvcRequestBuilders.get("/api/admin/book-applications/{id}/file", id)
+                        .header("Authorization", "Bearer " + adminToken)).andReturn();
+        assertThat(stillThere.getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("下载书籍原文：本人可下、他人 2002、管理员可下")
+    void downloadRespectsOwnership() throws Exception {
+        String id = submitWithFile(learnerToken, "mini-下载-甲", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+
+        MvcResult own = mockMvc.perform(MockMvcRequestBuilders.get("/api/app/book-applications/{id}/file", id)
+                .header("Authorization", "Bearer " + learnerToken)).andReturn();
+        assertThat(own.getResponse().getStatus()).isEqualTo(200);
+        assertThat(own.getResponse().getHeader("Content-Disposition")).contains("attachment");
+        assertThat(own.getResponse().getContentAsByteArray()).isNotEmpty();
+
+        AuthTestSupport.Account other = AuthTestSupport.create(jdbc, passwordEncoder, AuthPrincipal.ROLE_LEARNER);
+        extraUserIds.add(other.userId());
+        String otherToken = token(AuthTestSupport.login(mockMvc, LEARNER_LOGIN, other.account(),
+                AuthTestSupport.PASSWORD));
+        MvcResult forbidden = mockMvc.perform(MockMvcRequestBuilders.get("/api/app/book-applications/{id}/file", id)
+                .header("Authorization", "Bearer " + otherToken)).andReturn();
+        assertThat(forbidden.getResponse().getStatus()).isEqualTo(403);
+        assertThat(json(forbidden).path("code").asInt()).isEqualTo(2002);
+
+        MvcResult adminDownload = mockMvc.perform(
+                MockMvcRequestBuilders.get("/api/admin/book-applications/{id}/file", id)
+                        .header("Authorization", "Bearer " + adminToken)).andReturn();
+        assertThat(adminDownload.getResponse().getStatus()).isEqualTo(200);
+        assertThat(adminDownload.getResponse().getContentAsByteArray()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("队列：includePending 为真时待检申请可见")
+    void queueShowsPendingWhenAsked() throws Exception {
+        String id = submitWithFile(learnerToken, "mini-待检-队列", "第一章", "人民卫生出版社")
+                .path("applicationId").asText();
+
+        JsonNode visible = json(get("/api/admin/book-applications?includePending=true&status=待审", adminToken))
+                .path("data");
+        assertThat(fieldValues(visible, "applicationId")).contains(id);
+    }
+
+    private JsonNode submitWithFile(String token, String title, String catalog, String edition) throws Exception {
+        MvcResult result = submitMultipartRaw(token, title,
+                new MockMultipartFile("file", "伤寒论.docx",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx()));
+        JsonNode root = json(result);
+        assertThat(root.path("code").asInt()).as("提交应成功：%s", root.path("msg").asText()).isZero();
+        applicationIds.add(root.path("data").path("applicationId").asText());
+        return root.path("data");
+    }
+
+    private MvcResult submitMultipartRaw(String token, String title, MockMultipartFile file) throws Exception {
+        MockMultipartHttpServletRequestBuilder builder =
+                MockMvcRequestBuilders.multipart("/api/app/book-applications");
+        builder.param("title", title);
+        builder.param("author", "陈宝国");
+        builder.param("dynasty", "现代");
+        builder.param("edition", "人民卫生出版社 2020");
+        builder.param("catalog", "第一章");
+        builder.param("purpose", "课程学习与条文核对");
+        builder.header("Authorization", "Bearer " + token);
+        if (file != null) {
+            builder.file(file);
+        }
+        return mockMvc.perform(builder).andReturn();
+    }
+
+    private MvcResult approve(String id, boolean importNow, boolean manualConfirm) throws Exception {
+        return mockMvc.perform(MockMvcRequestBuilders.post("/api/admin/book-applications/{id}/approve", id)
+                .param("importNow", String.valueOf(importNow))
+                .param("manualConfirm", String.valueOf(manualConfirm))
+                .header("Authorization", "Bearer " + adminToken)).andReturn();
+    }
+
+    /** 补做导入：file 为空表示用申请原文（FR-836），带文件表示管理员用自己的文件（FR-841 ②）。 */
+    private MvcResult importFromApplication(String id, MockMultipartFile file) throws Exception {
+        MockMultipartHttpServletRequestBuilder builder =
+                MockMvcRequestBuilders.multipart("/api/admin/book-applications/{id}/import", id);
+        builder.header("Authorization", "Bearer " + adminToken);
+        if (file != null) {
+            builder.file(file);
+        }
+        return mockMvc.perform(builder).andReturn();
+    }
+
+    /** 等任务离开排队／执行态：导入是异步的，断言库里的来源字段前先让它跑完，避免清理时撞上执行线程。 */
+    private void awaitTask(String taskId) throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            String status = jdbc.queryForObject("SELECT status FROM import_task WHERE id = ?",
+                    String.class, taskId);
+            if (status != null && !"排队".equals(status) && !status.endsWith("中")) {
+                return;
+            }
+            Thread.sleep(100);
+        }
+    }
+
+    /** 最小可解析 docx：POI 写出，含 word/document.xml，能过容器与非加密试读两道校验。 */
+    private byte[] docx() {
+        try (XWPFDocument document = new XWPFDocument();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            document.createParagraph().createRun().setText("第一篇 总论");
+            document.createParagraph().createRun().setText("桂枝例汤 治太阳中风，汗出恶风。条三");
+            document.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private long count(String sql, Object... args) {
