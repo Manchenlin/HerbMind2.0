@@ -66,6 +66,19 @@ class AuditLogApiTest {
     }
 
     @Test
+    @DisplayName("不带任何筛选参数：返回整表首页，不报错")
+    void listAllWithoutFilters() throws Exception {
+        String token = adminToken();
+        insertLog(admin.userId(), "TEST_BARE", "audit_bare", null, "成功", null,
+                OffsetDateTime.now().minusMinutes(1));
+
+        JsonNode data = list(token, "page=1&size=20");
+        assertThat(data.path("code").asInt()).isZero();
+        assertThat(data.path("data").path("total").asLong()).isGreaterThanOrEqualTo(1);
+        assertThat(data.path("data").path("list").size()).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
     @DisplayName("查询按时间倒序、分页正确，页码超过末页返回空列表")
     void orderAndPaging() throws Exception {
         String token = adminToken();
