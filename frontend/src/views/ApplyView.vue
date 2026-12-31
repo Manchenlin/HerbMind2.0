@@ -32,10 +32,6 @@
         <input v-model.trim="form.edition" class="input" maxlength="200" placeholder="如：明赵开美本" />
       </div>
       <div class="field span2">
-        <label>目录 <i class="req">*</i></label>
-        <textarea v-model.trim="form.catalog" class="input" rows="3" placeholder="按章节列出目录，用于审核与建章" />
-      </div>
-      <div class="field span2">
         <label>用途说明 <i class="req">*</i></label>
         <textarea v-model.trim="form.purpose" class="input" rows="2" placeholder="这本书准备用于哪些学习场景" />
       </div>
@@ -135,7 +131,6 @@ const form = reactive<BookApplicationReq>({
   author: '',
   dynasty: '',
   edition: '',
-  catalog: '',
   purpose: ''
 })
 const file = ref<File | null>(null)
@@ -151,7 +146,7 @@ const loadError = ref('')
 const canSubmit = computed(() => {
   if (submitting.value || !file.value) return false
   return Boolean(
-    form.title && form.author && form.edition && form.catalog && form.purpose
+    form.title && form.author && form.edition && form.purpose
   )
 })
 
@@ -199,7 +194,6 @@ function resetForm() {
   form.author = ''
   form.dynasty = ''
   form.edition = ''
-  form.catalog = ''
   form.purpose = ''
   file.value = null
   fileError.value = ''

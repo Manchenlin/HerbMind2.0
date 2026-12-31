@@ -119,11 +119,12 @@ export interface BookApplicationReq {
   author: string
   dynasty?: string
   edition: string
-  catalog: string
+  /** 目录已由书籍原文（docx 自带）承担，不再要求填写（D-104） */
+  catalog?: string
   purpose: string
 }
 
-/** 提交书目申请：multipart，6 个字段 + 必填的书籍原文（.docx，≤20MB，FR-831） */
+/** 提交书目申请：multipart，必填书籍原文（.docx，≤20MB，FR-831）；目录字段已取消（D-104） */
 export function submitBookApplication(body: BookApplicationReq, file: File) {
   const form = new FormData()
   Object.entries(body).forEach(([key, value]) => {

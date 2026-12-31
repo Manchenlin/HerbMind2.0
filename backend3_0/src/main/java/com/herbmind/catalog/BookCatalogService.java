@@ -75,7 +75,12 @@ public class BookCatalogService {
         String author = required(body.author(), "作者", 100);
         String dynasty = optional(body.dynasty(), "朝代", 50);
         String edition = required(body.edition(), "版本", 200);
-        String catalog = required(body.catalog(), "目录", 0);
+        // 目录不再要求填写（D-104）：原书目录随 docx 原文一起提交，另填一份只会与正文不一致。
+        // 列仍是 NOT NULL，未填时落空串而不是 null。
+        String catalog = optional(body.catalog(), "目录", 0);
+        if (catalog == null) {
+            catalog = "";
+        }
         String purpose = required(body.purpose(), "用途说明", 0);
 
         String id = UUID.randomUUID().toString();
@@ -110,7 +115,11 @@ public class BookCatalogService {
         String author = required(body.author(), "作者", 100);
         String dynasty = optional(body.dynasty(), "朝代", 50);
         String edition = required(body.edition(), "版本", 200);
-        String catalog = required(body.catalog(), "目录", 0);
+        // 同上：目录已随原文提交，这里不再必填（D-104）
+        String catalog = optional(body.catalog(), "目录", 0);
+        if (catalog == null) {
+            catalog = "";
+        }
         String purpose = required(body.purpose(), "用途说明", 0);
 
         ContentSafetyService.Verdict verdict = safety.check(
@@ -450,9 +459,7 @@ public class BookCatalogService {
         if (isBlank(row.edition())) {
             missing.add("版本");
         }
-        if (isBlank(row.catalog())) {
-            missing.add("目录");
-        }
+        // 目录不再计入缺项（D-104）：它由原文自带，历史申请里可能有值，但缺了不算不合格
         return missing;
     }
 
@@ -478,7 +485,7 @@ public class BookCatalogService {
         if (trimmed.isEmpty()) {
             return null;
         }
-        if (trimmed.length() > maxLength) {
+        if (maxLength > 0 && trimmed.length() > maxLength) {
             throw new BizException(ErrorCode.PARAM_INVALID, label + "不能超过 " + maxLength + " 个字符");
         }
         return trimmed;

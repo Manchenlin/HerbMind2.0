@@ -124,15 +124,13 @@ class CatalogApiTest {
     }
 
     @Test
-    @DisplayName("提交申请：目录为空直接拒绝，不产生记录")
-    void submitRejectsBlankCatalog() throws Exception {
-        MvcResult result = post("/api/app/book-applications", learnerToken,
-                applicationBody("mini-缺目录-提交", "   ", "人民卫生出版社 2020"));
+    @DisplayName("提交申请：目录已取消必填，留空也能提交")
+    void submitAcceptsBlankCatalog() throws Exception {
+        JsonNode data = submitData(learnerToken, "mini-无目录-提交", "   ", "人民卫生出版社 2020");
 
-        assertThat(json(result).path("code").asInt()).isEqualTo(1001);
-        assertThat(json(result).path("msg").asText()).contains("目录");
+        assertThat(data.path("status").asText()).isEqualTo("待审");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM book_application WHERE applicant_id = ?",
-                Integer.class, learner.userId())).isZero();
+                Integer.class, learner.userId())).isEqualTo(1);
     }
 
     @Test
@@ -203,18 +201,19 @@ class CatalogApiTest {
     }
 
     @Test
-    @DisplayName("通过：缺目录拒绝并点名缺项")
-    void approveRejectsMissingCatalog() throws Exception {
-        String id = insertApproved("mini-缺目录-审核", "", "人民卫生出版社 2020");
+    @DisplayName("通过：目录不影响质检，缺目录照样能过并建待导入书目")
+    void approveIgnoresMissingCatalog() throws Exception {
+        String id = insertApproved("mini-无目录-审核", "", "人民卫生出版社 2020");
 
         MvcResult result = post("/api/admin/book-applications/" + id + "/approve", adminToken, null);
 
-        assertThat(json(result).path("code").asInt()).isEqualTo(1001);
-        assertThat(json(result).path("msg").asText()).contains("目录");
+        assertThat(json(result).path("code").asInt()).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM book_application WHERE id = ?", String.class, id))
-                .isEqualTo("待审");
+                .isEqualTo("通过");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM book WHERE application_id = ?", Integer.class, id))
-                .isZero();
+                .isEqualTo(1);
+        // 通过时真建了书，登记进清理清单，否则删申请会被外键挡住
+        bookIds.add(jdbc.queryForObject("SELECT id FROM book WHERE application_id = ?", String.class, id));
     }
 
     @Test
@@ -428,13 +427,13 @@ class CatalogApiTest {
     @Test
     @DisplayName("用自己的文件导入：来源记手工上传、与申请原文比对一致，申请原文仍可下载")
     void manualUploadKeepsApplicationFile() throws Exception {
-        String id = submitWithFile(learnerToken, "mini-手工-甲", "第一章", "人民卫生出版社")
-                .path("applicationId").asText();
+        byte[] bytes = docx();
+        String id = submitWithFileBytes(learnerToken, "mini-手工-甲", bytes).path("applicationId").asText();
         JsonNode approved = json(approve(id, false, true)).path("data");
         bookIds.add(approved.path("bookId").asText());
 
         MockMultipartFile sameFile = new MockMultipartFile("file", "伤寒论-我自己的.docx",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx());
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes);
         JsonNode data = json(importFromApplication(id, sameFile)).path("data");
         String taskId = data.path("taskId").asText();
         assertThat(data.path("source").asText()).isEqualTo("手工上传");
@@ -492,9 +491,18 @@ class CatalogApiTest {
     }
 
     private JsonNode submitWithFile(String token, String title, String catalog, String edition) throws Exception {
+        return submitWithFileBytes(token, title, docx());
+    }
+
+    /**
+     * 用给定字节提交申请：比对"同一份底本"的用例必须复用同一组字节。
+     * <p>每次现写 docx 会带上新的 zip 时间戳，两次写出的文件哈希不同，
+     * 拿它验"与申请原文一致"会随机器快慢时好时坏。
+     */
+    private JsonNode submitWithFileBytes(String token, String title, byte[] bytes) throws Exception {
         MvcResult result = submitMultipartRaw(token, title,
                 new MockMultipartFile("file", "伤寒论.docx",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx()));
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", bytes));
         JsonNode root = json(result);
         assertThat(root.path("code").asInt()).as("提交应成功：%s", root.path("msg").asText()).isZero();
         applicationIds.add(root.path("data").path("applicationId").asText());
