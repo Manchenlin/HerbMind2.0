@@ -28,8 +28,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * L2：M-12 账号学习记录九个请求映射（docs/08 的 M-12 用例）。
- * <p>覆盖进度 upsert 与归属校验、收藏与笔记的增删改查、他人记录不可见不可写、
+ * L2：M-12 账号学习记录十一个请求映射（docs/08 的 M-12 用例）。
+ * <p>覆盖进度按书各记一条与各书位置列表、收藏与笔记的增删改查、他人记录不可见不可写、
  * 删除学习记录的五表范围与账号保留，以及错误码与未登录出口。
  * 测试数据直接落库，结束按外键顺序清理，不在开发库里留记录。
  */
@@ -129,8 +129,8 @@ class AccountApiTest {
     }
 
     @Test
-    @DisplayName("阅读进度：同一用户只保留一行，第二次写入覆盖位置")
-    void progressUpsertsOneRowPerUser() throws Exception {
+    @DisplayName("阅读进度：同一本书只保留一行，第二次写入覆盖该书位置")
+    void progressUpsertsOneRowPerBook() throws Exception {
         Fixture fixture = fixture("已入库", "测试方书", "桂枝汤主之");
         String secondUnit = insertUnit(fixture.bookId(), fixture.chapterId(), 2, "麻黄汤主之",
                 "典籍原文", "13", true);
@@ -149,6 +149,43 @@ class AccountApiTest {
                 learner.userId())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT unit_id FROM reading_progress WHERE user_id = ?",
                 String.class, learner.userId())).isEqualTo(secondUnit);
+    }
+
+    @Test
+    @DisplayName("阅读进度：换一本书各记一条，各书位置列表按最近更新排序并带章名条号")
+    void progressPerBookAndList() throws Exception {
+        Fixture first = fixture("已入库", "第一本方书", "桂枝汤主之");
+        Fixture second = fixture("已入库", "第二本方书", "麻黄汤主之");
+
+        put("/api/app/progress", progressBody(first.bookId(), first.chapterId(), first.unitId()));
+        put("/api/app/progress", progressBody(second.bookId(), second.chapterId(), second.unitId()));
+
+        assertThat(count("SELECT count(*) FROM reading_progress WHERE user_id = ?",
+                learner.userId())).isEqualTo(2);
+        // 两次写入同毫秒会让排序不稳定，这里把第二本推到后面，测的是"最近优先"而不是时钟精度
+        jdbc.update("UPDATE reading_progress SET updated_at = now() + interval '1 second'"
+                + " WHERE user_id = ? AND book_id = ?", learner.userId(), second.bookId());
+
+        // 单本读取取最近更新的一本
+        JsonNode latest = json(get("/api/app/progress")).path("data");
+        assertThat(latest.path("bookId").asText()).isEqualTo(second.bookId());
+
+        JsonNode list = json(get("/api/app/progress/books")).path("data");
+        assertThat(list.isArray()).isTrue();
+        assertThat(list.size()).isEqualTo(2);
+        assertThat(list.get(0).path("bookId").asText()).isEqualTo(second.bookId());
+        assertThat(list.get(0).path("bookName").asText()).isEqualTo("第二本方书");
+        assertThat(list.get(0).path("chapterName").asText()).isEqualTo("第一章 方证");
+        assertThat(list.get(0).path("clauseNo").asText()).isEqualTo("12");
+        assertThat(list.get(1).path("bookId").asText()).isEqualTo(first.bookId());
+
+        // 书下架后该条不再出现，也不影响另一本
+        jdbc.update("UPDATE book SET status = '待导入' WHERE id = ?", second.bookId());
+        JsonNode afterOffline = json(get("/api/app/progress/books")).path("data");
+        assertThat(afterOffline.size()).isEqualTo(1);
+        assertThat(afterOffline.get(0).path("bookId").asText()).isEqualTo(first.bookId());
+
+        assertThat(json(get("/api/app/progress/books", otherToken)).path("data").size()).isZero();
     }
 
     @Test

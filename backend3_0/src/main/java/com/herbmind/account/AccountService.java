@@ -53,7 +53,7 @@ public class AccountService {
     public record NotePatchRequest(String text) {
     }
 
-    /** 记录最后阅读位置：单元必须属于给定书与章，且该书已入库。 */
+    /** 记录最后阅读位置：单元必须属于给定书与章，且该书已入库；同一本书覆盖、换书各记一条（FR-211）。 */
     @Transactional
     public Map<String, Object> saveProgress(String userId, ProgressRequest request) {
         String bookId = requireText(request == null ? null : request.bookId(), "缺少书目标识");
@@ -81,11 +81,11 @@ public class AccountService {
     }
 
     /**
-     * 读回最后阅读位置（FR-203、FR-702 的"恢复"一半）。
+     * 读回最后阅读位置（FR-203、FR-702 的"恢复"一半）：取最近更新的一本。
      * <p>从未阅读过、或所在书已不在"已入库"，一律返回 null，由前端按"暂无续读"处理。
      */
     public Map<String, Object> progress(String userId) {
-        AccountRepository.ProgressRow row = repo.findProgress(userId).orElse(null);
+        AccountRepository.ProgressRow row = repo.findLatestProgress(userId).orElse(null);
         if (row == null) {
             return null;
         }
@@ -99,6 +99,27 @@ public class AccountService {
         data.put("unitId", row.unitId());
         data.put("updatedAt", row.updatedAt());
         return data;
+    }
+
+    /**
+     * 各书的上次位置（FR-211），按最近更新排序。
+     * <p>书库页一次取齐：续读条用第一条，书名卡片用同一份数据标注"上次读到哪一章"。
+     * 已下架的书不返回——它的正文已经读不到了，留着只会给出死链。
+     */
+    public List<Map<String, Object>> progressBooks(String userId) {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (AccountRepository.ProgressViewRow row : repo.findProgressViews(userId)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("bookId", row.bookId());
+            item.put("bookName", row.bookName());
+            item.put("chapterId", row.chapterId());
+            item.put("chapterName", row.chapterName());
+            item.put("clauseNo", row.clauseNo());
+            item.put("unitId", row.unitId());
+            item.put("updatedAt", row.updatedAt());
+            list.add(item);
+        }
+        return list;
     }
 
     public List<Map<String, Object>> favorites(String userId) {

@@ -29,6 +29,12 @@ public class AccountRepository {
                               OffsetDateTime updatedAt) {
     }
 
+    /** 续读条要显示"哪本书、读到哪一章"，书库页一次取齐，不再由前端逐本回查（FR-211）。 */
+    public record ProgressViewRow(String bookId, String bookName, String chapterId,
+                                  String chapterName, String clauseNo, String unitId,
+                                  OffsetDateTime updatedAt) {
+    }
+
     public record FavoriteRow(String id, String objectType, String objectId,
                               OffsetDateTime createdAt) {
     }
@@ -63,27 +69,46 @@ public class AccountRepository {
         return count != null && count > 0;
     }
 
-    /** 每用户一行：存在即覆盖，唯一键 {@code uq_reading_progress_user} 保证不新增第二行。 */
+    /** 每用户每本书一行：存在即覆盖该书位置，唯一键 {@code uq_reading_progress_user_book} 保证不新增第二行。 */
     public ProgressRow upsertProgress(String userId, String bookId, String chapterId,
                                       String unitId, OffsetDateTime now) {
         jdbc.update("INSERT INTO reading_progress"
                         + " (id, user_id, book_id, chapter_id, unit_id, updated_at)"
                         + " VALUES (?, ?, ?, ?, ?, ?)"
-                        + " ON CONFLICT (user_id) DO UPDATE SET book_id = EXCLUDED.book_id,"
-                        + " chapter_id = EXCLUDED.chapter_id, unit_id = EXCLUDED.unit_id,"
-                        + " updated_at = EXCLUDED.updated_at",
+                        + " ON CONFLICT (user_id, book_id) DO UPDATE SET chapter_id = EXCLUDED.chapter_id,"
+                        + " unit_id = EXCLUDED.unit_id, updated_at = EXCLUDED.updated_at",
                 UUID.randomUUID().toString(), userId, bookId, chapterId, unitId, now);
         return new ProgressRow(bookId, chapterId, unitId, now);
     }
 
-    /** 读回本人最后阅读位置；是否可用（书已入库）由服务层判断。 */
-    public Optional<ProgressRow> findProgress(String userId) {
+    /** 读回本人最近读的那一本；是否可用（书已入库）由服务层判断。 */
+    public Optional<ProgressRow> findLatestProgress(String userId) {
         return jdbc.query("SELECT book_id, chapter_id, unit_id, updated_at FROM reading_progress"
-                        + " WHERE user_id = ?",
+                        + " WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1",
                 (rs, i) -> new ProgressRow(rs.getString("book_id"), rs.getString("chapter_id"),
                         rs.getString("unit_id"),
                         rs.getObject("updated_at", OffsetDateTime.class)),
                 userId).stream().findFirst();
+    }
+
+    /**
+     * 全部在读位置，按最近更新排序；只回已入库的书，书下架后该条自然消失。
+     * <p>章名与条号一并取出，续读条不必再逐本回查单元。
+     */
+    public List<ProgressViewRow> findProgressViews(String userId) {
+        return jdbc.query("SELECT p.book_id, b.name AS book_name, p.chapter_id,"
+                        + " c.name AS chapter_name, u.clause_no, p.unit_id, p.updated_at"
+                        + " FROM reading_progress p"
+                        + " JOIN book b ON b.id = p.book_id"
+                        + " JOIN chapter c ON c.id = p.chapter_id"
+                        + " JOIN content_unit u ON u.id = p.unit_id"
+                        + " WHERE p.user_id = ? AND b.status = '已入库'"
+                        + " ORDER BY p.updated_at DESC, p.id DESC",
+                (rs, i) -> new ProgressViewRow(rs.getString("book_id"), rs.getString("book_name"),
+                        rs.getString("chapter_id"), rs.getString("chapter_name"),
+                        rs.getString("clause_no"), rs.getString("unit_id"),
+                        rs.getObject("updated_at", OffsetDateTime.class)),
+                userId);
     }
 
     public List<FavoriteRow> findFavorites(String userId) {

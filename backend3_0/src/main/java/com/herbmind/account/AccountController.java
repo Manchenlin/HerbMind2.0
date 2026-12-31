@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 学习记录（docs/05 §10.3「学习记录（FR-703～FR-705）」的九个请求映射）。
+ * 学习记录（docs/05 §10.3「学习记录（FR-203、FR-703～FR-705）」的十一个请求映射）。
  * <p>登录由 M-01 的 {@code /api/**} 规则统一保证；用户标识一律取自令牌主体，
  * 不从请求体接收，因此不存在"删别人的记录"这一类越权入口。
  */
@@ -45,6 +45,13 @@ public class AccountController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @RequestBody(required = false) AccountService.ProgressRequest request) {
         return ApiResponse.ok(service.saveProgress(userId(principal), request));
+    }
+
+    /** 各书上次位置（FR-211）：按最近更新排序，续读条与书库卡片共用这一份数据。 */
+    @GetMapping("/progress/books")
+    public ApiResponse<List<Map<String, Object>>> progressBooks(
+            @AuthenticationPrincipal AuthPrincipal principal) {
+        return ApiResponse.ok(service.progressBooks(userId(principal)));
     }
 
     @GetMapping("/favorites")
