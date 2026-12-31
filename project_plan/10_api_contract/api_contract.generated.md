@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 483f998e38a6b3da -->
+<!-- SOURCE_HASH: 70f77c0fc0b507d1 -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 65 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 66 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -859,7 +859,7 @@
 
 读回／记录最后阅读位置（归 M-12，唯一写者是 `reading_progress`）
 
-- **覆盖需求**：`FR-203`、`FR-702`
+- **覆盖需求**：`FR-203`、`FR-211`、`FR-702`
 
 <!-- HAND:BEGIN GET /api/app/progress -->
 #### 请求
@@ -882,7 +882,7 @@
 
 读回／记录最后阅读位置（归 M-12，唯一写者是 `reading_progress`）
 
-- **覆盖需求**：`FR-203`、`FR-702`
+- **覆盖需求**：`FR-203`、`FR-211`、`FR-702`
 
 <!-- HAND:BEGIN PUT /api/app/progress -->
 #### 请求
@@ -903,6 +903,34 @@
 | `updatedAt` | string | ISO-8601 写入时刻 |
 
 每用户一行，重复提交覆盖；单元不存在 `3001`，书／章不匹配 `1001`，书未入库 `3005`，缺参 `1001`。
+<!-- HAND:END -->
+
+### `GET /api/app/progress/books`
+
+各书上次位置，按最近更新排序（v0.53，FR-211）
+
+- **覆盖需求**：`FR-211`
+
+<!-- HAND:BEGIN GET /api/app/progress/books -->
+#### 请求
+
+无参数、无请求体；用户取自令牌主体。
+
+#### 响应 `data`
+
+`data` 为数组，按 `updatedAt` 倒序；无记录为空数组（不是 `null`），只含 `book.status='已入库'` 的书。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `bookId` | string | 书目标识，同时用于拼阅读页路径 |
+| `bookName` | string | 书名，续读条标题直接可用 |
+| `chapterId` | string | 上次停留的章，作为阅读页 `chapterId` 参数 |
+| `chapterName` | string | 章名（如"卷首"），续读条小字 |
+| `clauseNo` | string\|null | 上次停留段的条号，可拼"第 N 条"；无条号为 `null` |
+| `unitId` | string | 上次停留的段，作为阅读页 `unitId` 参数 |
+| `updatedAt` | string | 最后阅读时间（ISO-8601） |
+
+错误：未登录 `401` + `2001`；不返 `3001`（"还没读"是正常状态）。首条即"最近读的那一本"，主页与书库首屏共用这一条。
 <!-- HAND:END -->
 
 ## 检索（UC-06～UC-09、UC-17）
@@ -1579,5 +1607,6 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-31 | 随 `docs/05` v0.53 重生成：新增 `GET /api/app/progress/books`（各书上次位置，按最近更新排序，`FR-211`）；`GET／PUT /api/app/progress` 语义收为「最近更新的一本」，路径与字段不变。方法数 65→66。 |
 | 2026-12-30 | 随 `docs/05` v0.47 重生成：申请提交改 `multipart` 并补 `file`，新增申请原文下载两处与 `POST /api/admin/book-applications/{id}/import`；`approve`／`reject` 补 `manualConfirm`、`approve` 补 `importNow`；`import-tasks` 补 `applicationId` 与来源字段。方法数 54→57。 |
 | 2026-11-26 | 首次生成。骨架来自 `docs/05` v0.10 §10.3 与边表（82 条需求），手写字段区留空待补。 |

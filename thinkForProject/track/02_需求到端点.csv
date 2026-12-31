@@ -19,7 +19,7 @@ FR-121,api,POST /api/admin/import-tasks/{id}/sampling;GET /api/admin/import-task
 FR-122,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,门禁在导入收尾环节拦截并列出原因
 FR-201,api,GET /api/app/chapters/{id}/units?page=&size=,分页按篇内序号升序，不重排不合并
 FR-202,api,GET /api/app/books;GET /api/app/books/{id}/chapters,书列表是导航树根，再进多层章节树
-FR-203,api,GET /api/app/progress;PUT /api/app/progress,最后阅读位置的写入与读回
+FR-203,api,GET /api/app/progress;PUT /api/app/progress,最后阅读位置的写入与读回（v0.53 起按书各一份；逐书位置见 FR-211）
 FR-204,api,GET /api/app/units/{id},单元详情带出处块；"常驻显示"由前端承担，不需要额外端点
 FR-205,api,GET /api/app/formulas/{id},跳转目标由详情接口提供；跳转与返回态在前端
 FR-206,rule,GET /api/app/units/{id},显示值直出不做转换；用逐字比对用例验证
@@ -27,6 +27,7 @@ FR-207,ui,,免责声明为界面固定文案，无接口
 FR-208,ui,,首次使用引导为前端一次性展示，无接口
 FR-209,api,GET /api/app/search?q=&scope=&bookId=;POST /api/app/exercises;POST /api/app/exercises/{id}/answer;GET /api/app/units/{id},三向跳转靠上下文锚参数贯通，往返态在前端
 FR-210,api,GET /api/app/books/{bookId}/chapters/{chapterId}/units;GET /api/app/books/{id}/chapters,按章全文（本章及下级章先序、不分页）供连续阅读；折叠目录与字号主题由前端承担
+FR-211,api,GET /api/app/progress/books;GET /api/app/progress;PUT /api/app/progress,位置按书各记一份；各书位置一次取齐（书名／章名／条号），续读条取第一条；首屏路由与续读条形态由前端承担（v0.53，D-103）
 FR-821,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,md 底本按 # 定级；报告 sourceFormat=md；docx／txt 直导保留但不推荐
 FR-822,api,GET /api/admin/import-tasks/{id}/report;POST /api/admin/import-tasks/{id}/retry,汉字序列逐字比对；不通过整批阻断，可带 acceptMdDiff=true 确认放行并写审计
 FR-823,ui,,转换助手的技能包与平台指令为前端常量，无接口
