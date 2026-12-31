@@ -455,7 +455,11 @@ async function submit() {
     if (err.code === ERR.BAD_STATE) {
       errorHint.value = '书已入库 / 已有导入任务 / 质检未通过。质检未通过时 msg 会带缺项，先修底本再新建书目重导。'
     } else if (err.code === ERR.PARAM) {
-      errorHint.value = '检查文件格式（.md/.docx/.txt）、是否为空、是否超过 50MB。'
+      // 1001 有两种来路：文件本身不合格，或"直接上传新书"时元数据没填全，提示要分开说
+      errorHint.value =
+        mode.value === 'new'
+          ? '检查文件格式（.md/.docx/.txt）、是否为空、是否超过 50MB；同时书名、作者、版本必须填写，朝代可空。'
+          : '检查文件格式（.md/.docx/.txt）、是否为空、是否超过 50MB。'
     } else if (err.code === ERR.NOT_FOUND) {
       errorHint.value = '书目已被删除，刷新列表后重选。'
     } else if (err.code === ERR.INTERNAL) {
