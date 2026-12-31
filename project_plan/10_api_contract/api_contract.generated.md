@@ -4,7 +4,7 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 70f77c0fc0b507d1 -->
+<!-- SOURCE_HASH: 29487870aa4dc0e7 -->
 
 ## 事实源与权威边界
 
@@ -199,7 +199,7 @@
 
 ### `POST /api/app/book-applications`
 
-学习者提交书目申请：`multipart`，六字段 + **必填** `file`（书籍原文，仅 `.docx`、≤20MB）；旧 JSON 提交保留一个版本周期（v0.47）
+学习者提交书目申请：`multipart`，五字段（目录取消必填，v0.54）+ **必填** `file`（书籍原文，仅 `.docx`、≤20MB）；旧 JSON 提交保留一个版本周期（v0.47）
 
 - **覆盖需求**：`FR-101`、`FR-106`、`FR-901`
 - **约束 FR-902**：检测不可用时写待检态 + 定时补偿；状态字段承载
@@ -213,7 +213,7 @@
 | `author` | string | 是 | 作者，≤100 |
 | `dynasty` | string | 否 | 朝代，≤50 |
 | `edition` | string | 是 | 版本，≤200 |
-| `catalog` | string | 是 | 目录 |
+| `catalog` | string | 否 | 目录。v0.54 起不再要求填写（原书目录随原文提交），传了仍原样保存（D-104） |
 | `purpose` | string | 是 | 用途说明 |
 | `file` | file | 是 | 书籍原文，仅 `.docx`（Word 2007 及以上），≤20MB |
 
@@ -429,17 +429,21 @@
 
 ### `POST /api/admin/import-tasks`
 
-`multipart`：底本文件 + `bookId`；校验并落盘后立即返回 `status=排队`（v0.46，D-096）。`applicationId` 可选，填了只用于与申请原文对照，`source` 仍为手工上传（v0.47）
+`multipart`：底本文件 + `bookId`（v0.54 起可空；空则用 `title／author／dynasty／edition` 现场建一本 `待导入` 书目，响应带 `bookId` 与 `bookCreated`）；校验并落盘后立即返回 `status=排队`（v0.46，D-096）。`applicationId` 可选，填了只用于与申请原文对照，`source` 仍为手工上传（v0.47）
 
-- **覆盖需求**：`FR-103`、`FR-111`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-821`、`FR-803`、`FR-810`
+- **覆盖需求**：`FR-103`、`FR-111`、`FR-213`、`FR-112`、`FR-113`、`FR-114`、`FR-115`、`FR-116`、`FR-117`、`FR-122`、`FR-821`、`FR-803`、`FR-810`
 
 <!-- HAND:BEGIN POST /api/admin/import-tasks -->
 #### 请求
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `bookId` | string | 是 | 已存在的书目（`待导入`） |
-| `file` | file | 是 | `.docx` 或 `.txt`；单文件 ≤50MB，整请求 ≤60MB |
+| `bookId` | string | 否 | 已存在的书目（`待导入`）。v0.54 起可空：空则用下面四项元数据现场建书（D-104） |
+| `title` | string | 否 | 书名，`bookId` 为空时必填；≤200 |
+| `author` | string | 否 | 作者，`bookId` 为空时必填；≤100 |
+| `dynasty` | string | 否 | 朝代，可空；≤50 |
+| `edition` | string | 否 | 版本，`bookId` 为空时必填；≤200 |
+| `file` | file | 是 | `.docx` 或 `.md`；单文件 ≤50MB，整请求 ≤60MB |
 | `applicationId` | string | 否 | 只用于与申请原文对照；填了 `source` 仍为 `手工上传`，仅回填关联 |
 
 #### 响应 `data`
@@ -451,6 +455,8 @@
 | `idempotent` | boolean | `true` 表示同书同一份文件已提交过，未新建任务 |
 | `source` | string | `申请`／`手工上传` |
 | `sameAsApplication` | boolean\|null | 与申请原文是否同一份；未传 `applicationId` 时为 `null` |
+| `bookId` | string | 本次导入的目标书目；现场建书时为新建的 `bookId` |
+| `bookCreated` | boolean | `true` 表示这次按元数据新建了书目（v0.54，D-104） |
 <!-- HAND:END -->
 
 ### `GET /api/admin/import-tasks?status=&bookId=&page=&size=`
@@ -1607,6 +1613,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2026-12-31 | 随 `docs/05` v0.54 重生成：`POST /api/admin/import-tasks` 的 `bookId` 改可空并新增 `title／author／dynasty／edition` 四项元数据（缺书时现场建「待导入」书目，响应加 `bookId`、`bookCreated`）；`POST /api/app/book-applications` 的 `catalog` 改非必填。方法数不变（66）。 |
 | 2026-12-31 | 随 `docs/05` v0.53 重生成：新增 `GET /api/app/progress/books`（各书上次位置，按最近更新排序，`FR-211`）；`GET／PUT /api/app/progress` 语义收为「最近更新的一本」，路径与字段不变。方法数 65→66。 |
 | 2026-12-30 | 随 `docs/05` v0.47 重生成：申请提交改 `multipart` 并补 `file`，新增申请原文下载两处与 `POST /api/admin/book-applications/{id}/import`；`approve`／`reject` 补 `manualConfirm`、`approve` 补 `importNow`；`import-tasks` 补 `applicationId` 与来源字段。方法数 54→57。 |
 | 2026-11-26 | 首次生成。骨架来自 `docs/05` v0.10 §10.3 与边表（82 条需求），手写字段区留空待补。 |

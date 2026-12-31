@@ -6,6 +6,7 @@ FR-104,api,POST /api/admin/book-applications/{id}/approve;POST /api/admin/book-a
 FR-105,api,POST /api/admin/book-applications/{id}/approve,缺目录或版本时拒绝并指明缺项
 FR-106,api,POST /api/app/book-applications;GET /api/app/book-applications/mine,多次申请保留历史，旧记录不覆盖
 FR-111,api,POST /api/admin/import-tasks;POST /api/admin/book-applications/{id}/import,multipart 接受 md/docx/txt（v0.52 起 md 为主线）；非管理员 2002；从申请直接导入不二次上传（v0.47）
+FR-213,api,POST /api/admin/import-tasks,同一个端点：bookId 可空，缺书时按 title／author／dynasty／edition 现场建「待导入」书目再入队，响应带 bookId 与 bookCreated（v0.54，D-104）
 FR-112,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,去重发生在导入环节，去重数进报告
 FR-113,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,清洗规则可配置，清洗数进报告
 FR-114,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,目录行表不建单元；表格转换数进报告
@@ -28,6 +29,7 @@ FR-208,ui,,首次使用引导为前端一次性展示，无接口
 FR-209,api,GET /api/app/search?q=&scope=&bookId=;POST /api/app/exercises;POST /api/app/exercises/{id}/answer;GET /api/app/units/{id},三向跳转靠上下文锚参数贯通，往返态在前端
 FR-210,api,GET /api/app/books/{bookId}/chapters/{chapterId}/units;GET /api/app/books/{id}/chapters,按章全文（本章及下级章先序、不分页）供连续阅读；折叠目录与字号主题由前端承担
 FR-211,api,GET /api/app/progress/books;GET /api/app/progress;PUT /api/app/progress,位置按书各记一份；各书位置一次取齐（书名／章名／条号），续读条取第一条；首屏路由与续读条形态由前端承担（v0.53，D-103）
+FR-212,ui,,页面切换统一为顶部面包屑（首页为根、层级可点、窄屏全显示），各页不再自放返回键；纯前端，无接口（v0.54，D-104）
 FR-821,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,md 底本按 # 定级；报告 sourceFormat=md；docx／txt 直导保留但不推荐
 FR-822,api,GET /api/admin/import-tasks/{id}/report;POST /api/admin/import-tasks/{id}/retry,汉字序列逐字比对；不通过整批阻断，可带 acceptMdDiff=true 确认放行并写审计
 FR-823,ui,,转换助手的技能包与平台指令为前端常量，无接口
