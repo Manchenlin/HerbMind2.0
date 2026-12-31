@@ -1,6 +1,7 @@
 package com.herbmind.ingestion;
 
 import com.herbmind.auth.AuthPrincipal;
+import com.herbmind.catalog.BookCatalogService;
 import com.herbmind.common.api.ApiResponse;
 import com.herbmind.common.api.PageResult;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -26,26 +27,43 @@ public class ImportController {
 
     private final ImportService service;
     private final ReviewService reviewService;
+    private final BookCatalogService catalog;
 
-    public ImportController(ImportService service, ReviewService reviewService) {
+    public ImportController(ImportService service, ReviewService reviewService,
+                            BookCatalogService catalog) {
         this.service = service;
         this.reviewService = reviewService;
+        this.catalog = catalog;
     }
 
     /**
      * 上传底本建导入任务（FR-111）。
      * <p>{@code applicationId} 可空：填了表示这次是"用自己的文件导入"，只做来源对照，不覆盖申请原文（FR-841 ②④）。
+     * <p>v0.54（D-104）：{@code bookId} 可空。缺书时用 {@code title／author／dynasty／edition} 现场补录一本
+     * 「待导入」书目再入队——管理员自助导一本书不该先绕去"用户申请书目 → 审核通过"。
      */
     @PostMapping
-    public ApiResponse<Map<String, Object>> create(@RequestParam("bookId") String bookId,
+    public ApiResponse<Map<String, Object>> create(@RequestParam(required = false) String bookId,
+                                                   @RequestParam(required = false) String title,
+                                                   @RequestParam(required = false) String author,
+                                                   @RequestParam(required = false) String dynasty,
+                                                   @RequestParam(required = false) String edition,
                                                    @RequestParam("file") MultipartFile file,
                                                    @RequestParam(required = false) String applicationId,
                                                    @AuthenticationPrincipal AuthPrincipal principal) {
+        boolean created = bookId == null || bookId.isBlank();
+        if (created) {
+            Map<String, Object> book = catalog.createBook(
+                    new BookCatalogService.CreateBookRequest(title, author, dynasty, edition), principal);
+            bookId = String.valueOf(book.get("bookId"));
+        }
         ImportService.ImportResult result =
                 service.submit(bookId, file, principal.userId(), applicationId);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("taskId", result.taskId());
         data.put("status", result.status());
+        data.put("bookId", bookId);
+        data.put("bookCreated", created);
         data.put("idempotent", result.idempotent());
         data.put("source", result.source());
         data.put("sameAsApplication", result.sameAsApplication());

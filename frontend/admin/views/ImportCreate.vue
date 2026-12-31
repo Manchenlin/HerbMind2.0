@@ -38,7 +38,36 @@
           <span class="sub">POST /admin/import-tasks（multipart）</span>
         </div>
 
-        <div class="field mb">
+        <!-- 两条来路：直接上传一本新书（不经过书目申请），或选已有的待导入书目（D-104） -->
+        <div class="row wrap mb" style="gap: 8px">
+          <button
+            class="btn sm"
+            :class="{ primary: mode === 'new' }"
+            type="button"
+            @click="mode = 'new'"
+          >直接上传新书</button>
+          <button
+            class="btn sm"
+            :class="{ primary: mode === 'existing' }"
+            type="button"
+            @click="mode = 'existing'"
+          >选已有待导入书目</button>
+          <span class="small muted">新书会先建为「待导入」再入队，不需要用户先提申请</span>
+        </div>
+
+        <div v-if="mode === 'new'" class="mb">
+          <div class="row wrap" style="gap: 8px">
+            <input v-model="draftBook.title" class="input" style="max-width: 190px" placeholder="书名（必填）" />
+            <input v-model="draftBook.author" class="input" style="max-width: 120px" placeholder="作者（必填）" />
+            <input v-model="draftBook.dynasty" class="input" style="max-width: 110px" placeholder="朝代（可空）" />
+            <input v-model="draftBook.edition" class="input" style="max-width: 170px" placeholder="版本（必填）" />
+          </div>
+          <div class="hint" style="margin-top: 6px">
+            书目元数据与用户端申请书目一致：书名、作者、版本必填，朝代可空。
+          </div>
+        </div>
+
+        <div v-else class="field mb">
           <label for="book">目标书目 <span style="color: var(--err)">*</span></label>
           <select id="book" v-model="bookId" class="select" :disabled="submitting || loadingBooks">
             <option value="">
@@ -57,7 +86,7 @@
         </div>
 
         <!-- 没有待导入书目：本页直接补录一本，不再要求去执行 SQL -->
-        <div v-if="!loadingBooks && !books.length" class="note warn mb">
+        <div v-if="mode === 'existing' && !loadingBooks && !books.length" class="note warn mb">
           <span class="i">!</span>
           <div style="min-width: 0">
             <b>库里没有「待导入」的书目</b>，先建一本再上传底本。
@@ -158,7 +187,7 @@
           <button
             class="btn primary"
             type="submit"
-            :disabled="!bookId || !file || submitting"
+            :disabled="!canSubmit"
             :title="submitHint"
           >
             <span v-if="submitting" class="spinner"></span>
@@ -240,15 +269,33 @@ const bookId = ref('')
 const draft = reactive({ name: '', author: '', edition: '' })
 const creating = ref(false)
 
+/** 上传来路：new = 现场建书并导入（D-104）；existing = 选一本待导入书目 */
+const mode = ref<'new' | 'existing'>('new')
+const draftBook = reactive({ title: '', author: '', dynasty: '', edition: '' })
+
 const fileInput = ref<HTMLInputElement | null>(null)
 const file = ref<File | null>(null)
 const dragOver = ref(false)
 const ext = computed(() => (file.value ? (file.value.name.split('.').pop() || '').toLowerCase() : ''))
 
+const canSubmit = computed(() => {
+  if (submitting.value || !file.value) return false
+  if (mode.value === 'new') {
+    return Boolean(draftBook.title.trim() && draftBook.author.trim() && draftBook.edition.trim())
+  }
+  return Boolean(bookId.value)
+})
+
 const submitHint = computed(() => {
+  if (!file.value) return '请选择底本文件'
+  if (mode.value === 'new') {
+    if (!draftBook.title.trim() || !draftBook.author.trim() || !draftBook.edition.trim()) {
+      return '书名、作者、版本都要填'
+    }
+    return '会先建一本「待导入」书目，再入队导入'
+  }
   if (!books.value.length) return '先新建一本「待导入」书目'
   if (!bookId.value) return '请选择目标书目'
-  if (!file.value) return '请选择底本文件'
   return '导入成功后书会自动变为「已入库」'
 })
 
@@ -271,7 +318,9 @@ async function loadBooks() {
     books.value = await listBooks('待导入')
     if (importTargetBookId.value && books.value.some((b) => b.bookId === importTargetBookId.value)) {
       bookId.value = importTargetBookId.value
-    } else if (books.value.length === 1) {
+      // 从「书目管理」带书过来，说明是要给这本书导底本，切回选书模式
+      mode.value = 'existing'
+    } else if (books.value.length === 1 && mode.value === 'existing') {
       bookId.value = books.value[0].bookId
     }
     importTargetBookId.value = ''
@@ -355,7 +404,7 @@ function reset() {
 }
 
 async function submit() {
-  if (!bookId.value || !file.value || submitting.value) return
+  if (!canSubmit.value || submitting.value) return
   submitting.value = true
   error.value = ''
   errorHint.value = ''
@@ -367,17 +416,36 @@ async function submit() {
   }, 100)
 
   try {
-    const res = await createImportTask(bookId.value, file.value)
+    const target =
+      mode.value === 'new'
+        ? {
+            title: draftBook.title.trim(),
+            author: draftBook.author.trim(),
+            dynasty: draftBook.dynasty.trim() || undefined,
+            edition: draftBook.edition.trim()
+          }
+        : bookId.value
+    const res = await createImportTask(target, file.value as File)
     result.value = res
     elapsed.value = Number(fmtElapsed(started))
-    const bookName = books.value.find((b) => b.bookId === bookId.value)?.name || ''
+    // 现场建书时后端回传 bookId，拿它当书名只能取用户填的标题
+    const bookName =
+      mode.value === 'new'
+        ? draftBook.title.trim()
+        : books.value.find((b) => b.bookId === bookId.value)?.name || ''
     rememberTask({
       taskId: res.taskId,
       bookName,
       status: res.status,
       at: new Date().toISOString()
     })
-    toastOk(res.idempotent ? '已存在相同任务，返回原任务' : '已提交，正在后台导入')
+    toastOk(
+      res.idempotent
+        ? '已存在相同任务，返回原任务'
+        : mode.value === 'new'
+          ? `已建《${bookName}》并提交，正在后台导入`
+          : '已提交，正在后台导入'
+    )
   } catch (e) {
     const err = e as ApiError
     error.value = err.message || '导入失败'

@@ -324,19 +324,31 @@ export interface CreateTaskResult {
 }
 
 /**
- * 3.3.1 上传底本并导入（multipart：bookId + file [+ applicationId]）
+ * 3.3.1 上传底本并导入（multipart：bookId 或元数据 + file [+ applicationId]）
  *
  * 已改为异步（FR-851）：接口只做校验与落盘，立即返回"排队"；执行进度用
  * {@link getImportTask} 轮询任务详情查看。
  *
  * `applicationId` 是"用自己的文件导入"时的申请对照（FR-841 ②）：只回填来源，不覆盖申请原文。
+ * 不给 `bookId` 时改传 `title／author／dynasty／edition`：服务端现场补录一本「待导入」书目再入队（D-104）。
  */
-export function createImportTask(bookId: string, file: File, applicationId?: string) {
+export function createImportTask(
+  input: string | { title: string; author: string; dynasty?: string; edition: string },
+  file: File,
+  applicationId?: string
+) {
   const form = new FormData()
-  form.append('bookId', bookId)
+  if (typeof input === 'string') {
+    form.append('bookId', input)
+  } else {
+    form.append('title', input.title)
+    form.append('author', input.author)
+    if (input.dynasty) form.append('dynasty', input.dynasty)
+    form.append('edition', input.edition)
+  }
   form.append('file', file)
   if (applicationId) form.append('applicationId', applicationId)
-  return request<CreateTaskResult>('/admin/import-tasks', {
+  return request<CreateTaskResult & { bookId?: string; bookCreated?: boolean }>('/admin/import-tasks', {
     method: 'POST',
     body: form,
     timeoutMs: 60_000

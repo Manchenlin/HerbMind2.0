@@ -167,6 +167,37 @@ class ImportApiTest {
     }
 
     @Test
+    @DisplayName("自助上传：不给 bookId 时按元数据建待导入书目并入队（D-104）")
+    void createWithoutBookIdCreatesBook() throws Exception {
+        byte[] content = "第一篇 总论\n这是正文一段。".getBytes(StandardCharsets.UTF_8);
+        MvcResult result = mockMvc.perform(multipart("/api/admin/import-tasks")
+                        .file(new MockMultipartFile("file", "self-upload.txt", "text/plain", content))
+                        .param("title", "自助上传书目")
+                        .param("author", "示例作者")
+                        .param("dynasty", "现代")
+                        .param("edition", "示例出版社 2026 年版")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(code(result)).isZero();
+
+        JsonNode data = data(result);
+        String bookId = data.path("bookId").asText();
+        createdBooks.add(bookId);
+        assertThat(data.path("bookCreated").asBoolean()).isTrue();
+        assertThat(count("SELECT count(*) FROM book WHERE id = ? AND status = '待导入'"
+                + " AND application_id IS NULL", bookId)).isEqualTo(1);
+        awaitTask(data.path("taskId").asText());
+
+        // 元数据不全时仍是 1001，不建书也不入队
+        MvcResult bad = mockMvc.perform(multipart("/api/admin/import-tasks")
+                        .file(new MockMultipartFile("file", "self-upload.txt", "text/plain", content))
+                        .param("title", "只有书名")
+                        .header("Authorization", "Bearer " + adminToken()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(code(bad)).isEqualTo(1001);
+    }
+
+    @Test
     @DisplayName("结构告警：只有节没有章时，报告提示疑似章级标题未识别（不阻断）")
     void structureWarningForSectionsOnly() throws Exception {
         String bookId = createBook();
