@@ -1,12 +1,16 @@
 <template>
   <div class="hall">
+    <RouterLink class="to-home" to="/home">主页 →</RouterLink>
+
     <header class="head">
       <div class="eyebrow">HERBMIND · 书库</div>
-      <h1>藏书</h1>
-      <p class="intro">三部经典，一条脉络。<br />取下一本，从目录读起。</p>
+      <h1>书库</h1>
+      <p class="intro">三部经典，一条脉络。<br />取下一本，从上次读到的地方续起。</p>
       <div class="counts">
         <span><b>{{ books.length }}</b> 部 · 已入库</span>
       </div>
+      <!-- 续读条：与主页同一组件、同一份数据，只在真读过时出现 -->
+      <ResumeRead :item="recent" class="shelf-resume" />
     </header>
 
     <div v-if="loading" class="state">正在取书…</div>
@@ -39,7 +43,10 @@
         <span class="info">
           <span class="name">{{ b.name }}</span>
           <span class="by">{{ metaOf(b) }}</span>
-          <span class="nums"><span>{{ b.edition || '已入库' }}</span></span>
+          <span class="nums">
+            <span v-if="lastAt(b.bookId)" class="last">上次读到 {{ lastAt(b.bookId) }}</span>
+            <span v-else>{{ b.edition || '已入库' }}</span>
+          </span>
         </span>
       </button>
 
@@ -68,8 +75,9 @@
 
     <footer class="colophon">
       <span>本草心智 · 域1 内容域</span>
-      <RouterLink to="/">书库</RouterLink>
+      <RouterLink to="/v3">书库</RouterLink>
       <RouterLink to="/v3/search">检索</RouterLink>
+      <RouterLink to="/home">主页</RouterLink>
       <span class="hint">语料可插拔：新增书籍不需要改页面</span>
     </footer>
 
@@ -111,9 +119,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { books as listBooks, type Book } from '@/api/v3/app'
+import ResumeRead from '@/components/ResumeRead.vue'
+import { books as listBooks, progressByBooks, type Book, type BookProgress } from '@/api/v3/app'
 import { ApiError } from '@/api/v3/client'
 
 const router = useRouter()
@@ -121,6 +130,9 @@ const books = ref<Book[]>([])
 const loading = ref(true)
 const error = ref('')
 const errorHint = ref('')
+
+const recent = ref<BookProgress | null>(null)
+const progressMap = ref<Record<string, BookProgress>>({})
 
 const opening = ref<Book | null>(null)
 const openingId = ref('')
@@ -130,6 +142,20 @@ const openingTone = ref(0)
 function metaOf(b: Book | null) {
   if (!b) return ''
   return [b.author, b.dynasty, b.edition].filter(Boolean).join(' · ')
+}
+
+/** 这本书上次读到哪一章；没读过返回空串 */
+function lastAt(bookId: string) {
+  const p = progressMap.value[bookId]
+  return p ? [p.chapterName, p.clauseNo ? `第 ${p.clauseNo} 条` : ''].filter(Boolean).join(' · ') : ''
+}
+
+/** 进书：有上次位置就带过去，阅读页据此定位，不再从第一节重开 */
+function readerTo(bookId: string) {
+  const p = progressMap.value[bookId]
+  return p
+    ? `/v3/read/${bookId}?chapterId=${p.chapterId}&unitId=${p.unitId}`
+    : `/v3/read/${bookId}`
 }
 
 async function load() {
@@ -153,10 +179,26 @@ async function load() {
   }
 }
 
+/** 各书位置与续读条来自同一个只读调用；取不到就当作都没读过，不影响取书 */
+async function loadProgress() {
+  try {
+    const list = (await progressByBooks()) ?? []
+    recent.value = list[0] ?? null
+    progressMap.value = Object.fromEntries(list.map((p) => [p.bookId, p]))
+  } catch {
+    recent.value = null
+    progressMap.value = {}
+  }
+}
+
 function open(b: Book, i: number) {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (reduce) {
-    router.push(`/library?bookId=${b.bookId}`)
+  const to = readerTo(b.bookId)
+  // 续读不该先看 1.75 秒的翻书过场：翻书留给第一次打开的书
+  const skipCover =
+    !!progressMap.value[b.bookId] ||
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (skipCover) {
+    router.push(to)
     return
   }
 
@@ -167,15 +209,19 @@ function open(b: Book, i: number) {
 
   window.setTimeout(() => {
     document.body.style.overflow = ''
-    router.push(`/library?bookId=${b.bookId}`)
+    router.push(to)
   }, 1750)
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadProgress()
+})
 </script>
 
 <style scoped>
 .hall {
+  position: relative;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -183,6 +229,31 @@ onMounted(load)
   padding: clamp(40px, 7vh, 90px) clamp(16px, 4vw, 48px) 48px;
   max-width: 1080px;
   margin: 0 auto;
+}
+
+/* 书库即首屏：主页仍在，收成右上角一条细链，不跟书排抢位置 */
+.to-home {
+  position: absolute;
+  top: 22px;
+  right: clamp(16px, 4vw, 48px);
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  color: #51637a;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(11, 37, 69, 0.1);
+  transition: color 0.16s ease, background 0.16s ease;
+}
+.to-home:hover {
+  color: #0b2545;
+  background: #fff;
+}
+
+.shelf-resume {
+  display: flex;
+  max-width: 560px;
+  margin: 24px auto 0;
 }
 
 /* ---------- 页眉 ---------- */
@@ -414,6 +485,12 @@ onMounted(load)
   font-size: 11.5px;
   color: #51637a;
   font-variant-numeric: tabular-nums;
+}
+.nums .last {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #2f6bff;
 }
 
 /* 导入 */

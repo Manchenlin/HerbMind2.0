@@ -125,6 +125,7 @@ import {
   books,
   chapterUnits,
   chapters,
+  progressByBooks,
   saveProgress,
   type Chapter,
   type ChapterUnits
@@ -152,6 +153,8 @@ const route = useRoute()
 const router = useRouter()
 const bookId = computed(() => String(route.params.bookId))
 const activeId = ref(String(route.query.chapterId || ''))
+/** 本次进入要定位到的那一段，定位一次后清空，避免翻章又跳回去 */
+const startUnit = ref(String(route.query.unitId || ''))
 
 interface FlatChapter {
   id: string
@@ -255,6 +258,9 @@ async function select(id: string) {
   }
   activeId.value = id
   drawer.value = false
+  // 点目录是明确动作，翻过去就该记成新位置（进入时的自动定位不算）
+  armed = true
+  startUnit.value = ''
   const node = flat.value.find((c) => c.id === id)
   if (node) {
     const next = new Set(expanded.value)
@@ -283,12 +289,16 @@ async function loadChapter() {
   }
 }
 
-/* 阅读进度：滚动时记下当前段落，停 2 秒后写一次；离开页面立即补写（FR-203、FR-702） */
+/* 阅读进度：真的读过才记（FR-203、FR-211）
+   进入页面要按上次位置定位，这次定位不算"读过"——以前观察器一挂上就把首段写回库，
+   于是每本书的位置都被刷成第一节。现在只有用户自己滚动（或点目录翻章）才开闸。 */
 let saveTimer: number | undefined
 let pendingUnitId = ''
 let observer: IntersectionObserver | null = null
+let armed = false
 
 function scheduleSave(unitId: string) {
+  if (!armed) return
   if (!unitId || !bookId.value || !activeId.value) return
   pendingUnitId = unitId
   window.clearTimeout(saveTimer)
@@ -317,19 +327,48 @@ function observeUnits() {
   root.querySelectorAll<HTMLElement>('.unit').forEach((el) => observer?.observe(el))
 }
 
-/** 从首页「继续阅读」进来时定位到上次那一段 */
+/** 进入时定位：本次进入要落到的那一段（来自续读条或本书上次位置） */
 function scrollToAnchor() {
-  const id = String(route.query.unitId || '')
-  if (id) document.getElementById(`u-${id}`)?.scrollIntoView({ block: 'center' })
+  const id = startUnit.value
+  startUnit.value = ''
+  if (!id) return
+  const el = document.getElementById(`u-${id}`)
+  if (!el) return
+  armed = false // 定位引发的滚动不是阅读动作，不写进度
+  el.scrollIntoView({ block: 'center' })
 }
+
+/** 用户真的动手了才开闸：滚轮、触摸、键盘翻页都算 */
+function onUserInput() {
+  armed = true
+}
+
+onMounted(() => {
+  window.addEventListener('wheel', onUserInput, { passive: true })
+  window.addEventListener('touchstart', onUserInput, { passive: true })
+  window.addEventListener('keydown', onUserInput)
+})
 
 onBeforeUnmount(() => {
   flushSave()
   observer?.disconnect()
+  window.removeEventListener('wheel', onUserInput)
+  window.removeEventListener('touchstart', onUserInput)
+  window.removeEventListener('keydown', onUserInput)
 })
 
 function goFormula(id: string) {
   router.push(`/v3/formula/${id}`)
+}
+
+/** 本书上次读到哪一章哪一段；没读过返回 null（FR-211） */
+async function savedPosition() {
+  try {
+    const list = await progressByBooks()
+    return list.find((p) => p.bookId === bookId.value) || null
+  } catch {
+    return null
+  }
 }
 
 async function load() {
@@ -342,9 +381,24 @@ async function load() {
     flat.value = flatten(tree.value)
     // 默认展开两级：一本书通常只有一两个一级章，全折叠等于没有目录
     expanded.value = new Set(flat.value.filter((c) => c.level <= 2 && c.hasChildren).map((c) => c.id))
-    if (!activeId.value || !flat.value.some((c) => c.id === activeId.value)) {
-      activeId.value = firstLeaf(tree.value)
+
+    // 起点：地址里的章段 → 本书上次位置 → 第一个叶子章。进入只定位，不写进度。
+    let chapterId = String(route.query.chapterId || '')
+    let unitId = String(route.query.unitId || '')
+    if (!chapterId) {
+      const saved = await savedPosition()
+      if (saved) {
+        chapterId = saved.chapterId
+        unitId = saved.unitId
+      }
     }
+    if (!chapterId || !flat.value.some((c) => c.id === chapterId)) {
+      chapterId = firstLeaf(tree.value)
+      unitId = ''
+    }
+    activeId.value = chapterId
+    startUnit.value = unitId
+
     const node = flat.value.find((c) => c.id === activeId.value)
     if (node) {
       const next = new Set(expanded.value)
@@ -361,8 +415,12 @@ async function load() {
 
 watch(bookId, () => {
   activeId.value = ''
+  startUnit.value = ''
   chapter.value = null
-  void load()
+  // 换书时地址里的章段属于上一本，先清掉再加载，否则新书对不上目录、也不会去取该书上次位置
+  const stale = route.query.chapterId || route.query.unitId
+  if (stale) void router.replace({ query: {} }).then(load)
+  else void load()
 })
 
 onMounted(load)

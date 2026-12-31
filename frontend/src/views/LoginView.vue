@@ -8,7 +8,7 @@
       <div class="feats">
         <div>◆ 多维检索 · 语义问答（Agent 可溯源）</div>
         <div>◆ 先思后看 · AI 评分 · 错题本</div>
-        <div>◆ 方-证-药-症 知识图谱 · 可插拔书架</div>
+        <div>◆ 方-证-药-症 知识图谱 · 可插拔书库</div>
       </div>
     </aside>
 
@@ -79,13 +79,14 @@ const route = useRoute()
 
 /**
  * 登录后回原页：`/login?redirect=/v3/read/xxx` 由会话失效时写入。
+ * 没有原页就落到首屏书库（FR-211），不再绕一层门户。
  * 只接受站内绝对路径，挡掉 `//evil.com` 这类开放重定向。
  */
 function nextPath(): string {
   const redirect = route.query.redirect
   return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
     ? redirect
-    : '/'
+    : '/v3'
 }
 const error = ref('')
 const router = useRouter()

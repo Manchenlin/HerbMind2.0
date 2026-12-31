@@ -15,7 +15,7 @@ import {
  * 旧后端模型：book → node(chapter/section/category) → node 下挂 formula/case/quote
  * 新后端模型：book → chapter 树 → content_unit 平铺正文（带 source 出处块 + mentions 命中方）
  *
- * 两者层级语义一致，这里做形状转换，视图层（LibraryView / NodeDetail / ShelfView 等）不用改。
+ * 两者层级语义一致，这里做形状转换，视图层（LibraryView / NodeDetail 等）不用改。
  * 新后端**没有** concept of 「条文详情页」「语料导入」——这两处给出明确提示而不是静默失败。
  */
 

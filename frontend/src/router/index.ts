@@ -15,10 +15,9 @@ const PAGES: Array<{ path: string; title: string; owner: string; proto: string }
 const routes: RouteRecordRaw[] = [
   // ================= 域1 内容域（已实现） =================
   {
+    // 学习者端首屏是书库（FR-211），根路径不再单独渲染一页，直接落到书库
     path: '/',
-    name: 'books',
-    component: () => import('@/views/BookPickerView.vue'),
-    meta: { title: '首页', owner: '域1', proto: 'index.html' }
+    redirect: '/v3'
   },
   {
     path: '/home',
@@ -238,9 +237,10 @@ const routes: RouteRecordRaw[] = [
     meta: { title: p.title, owner: p.owner, proto: p.proto, soon: true }
   })),
   {
+    // 书库：学习者登录后的首屏，整屏书排（FR-211）
     path: '/v3',
     name: 'v3-shelf',
-    component: () => import('@/views/v3/ShelfView.vue'),
+    component: () => import('@/views/BookPickerView.vue'),
     meta: { title: '书库', owner: '域1' }
   },
   {
@@ -303,7 +303,7 @@ const router = createRouter({ history: createWebHistory(), routes })
 router.beforeEach((to) => {
   if (to.path === '/login') return true
   // 书库与 v3 页面走新后端，需要有效 token：存在但已过期视同没有，免得先渲染一屏空数据再报 2001
-  if ((to.path === '/' || to.path === '/home' || to.path.startsWith('/v3')) && !hasUsableToken()) {
+  if ((to.path === '/home' || to.path.startsWith('/v3')) && !hasUsableToken()) {
     return { path: '/login' }
   }
   return true

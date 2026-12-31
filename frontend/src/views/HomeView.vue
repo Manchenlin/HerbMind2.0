@@ -36,15 +36,8 @@
         </div>
       </section>
 
-      <!-- 继续阅读：只在真的读过时出现，数据来自 GET /api/app/progress -->
-      <RouterLink v-if="lastRead" class="resume" :to="lastRead.to">
-        <span class="resume-tag">继续</span>
-        <span class="resume-text">
-          <b>{{ lastRead.title }}</b>
-          <span>{{ lastRead.sub }}</span>
-        </span>
-        <span class="resume-go">接着读 →</span>
-      </RouterLink>
+      <!-- 继续阅读：只在真的读过时出现，与书库首屏同一份数据、同一副长相 -->
+      <ResumeRead :item="recent" class="home-resume" />
 
       <!-- 六个入口：只放后端已实现、前端已接通的页面 -->
       <div class="section-title">
@@ -86,7 +79,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { progress, reviewsSummary, stats, unit } from '@/api/v3/app'
+import ResumeRead from '@/components/ResumeRead.vue'
+import { progressByBooks, reviewsSummary, stats, type BookProgress } from '@/api/v3/app'
 
 const router = useRouter()
 const keyword = ref('')
@@ -96,36 +90,21 @@ function goSearch() {
   router.push({ path: '/v3/search', query: q ? { q } : {} })
 }
 
-/* 首页不拥有接口，只编排既有资源：进度、复习概览、内容规模三个只读调用并行发。
+/* 首页不拥有接口，只编排既有资源：续读、复习概览、内容规模三个只读调用并行发。
    任一失败只隐藏对应模块，不用错误替换整页。 */
-const lastRead = ref<{ to: string; title: string; sub: string } | null>(null)
+const recent = ref<BookProgress | null>(null)
 const dueCount = ref(0)
 const scale = ref('')
 
 onMounted(async () => {
-  const [p, s, st] = await Promise.allSettled([progress(), reviewsSummary(), stats()])
+  const [p, s, st] = await Promise.allSettled([progressByBooks(), reviewsSummary(), stats()])
   if (s.status === 'fulfilled') dueCount.value = s.value.dueCount
   if (st.status === 'fulfilled') {
     const n = st.value
     scale.value = `已收录 ${n.books} 部典籍 · ${n.units} 段原文 · ${n.formulas} 首方剂 · ${n.cases} 则医案`
   }
-  if (p.status !== 'fulfilled' || !p.value) return
-  const row = p.value
-  let title = '上次阅读'
-  let sub = ''
-  try {
-    const u = await unit(row.unitId)
-    title = u.source.bookTitle
-    sub = [u.source.chapterTitle, u.clauseNo ? `第 ${u.clauseNo} 条` : '']
-      .filter(Boolean).join(' · ')
-  } catch {
-    /* 出处取不到就只保留书名入口，不影响跳转 */
-  }
-  lastRead.value = {
-    to: `/v3/read/${row.bookId}?chapterId=${row.chapterId}&unitId=${row.unitId}`,
-    title,
-    sub
-  }
+  // 各书位置按最近更新排序，第一条就是"最近读的那一本"
+  if (p.status === 'fulfilled' && p.value?.length) recent.value = p.value[0]
 })
 
 /**
@@ -140,10 +119,10 @@ const modules: Array<{
     color: 'linear-gradient(150deg,#4F9BFF,#2F6BFF)',
     paths: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z', 'M16 16l5 5'],
     desc: '按方名、症状、原文快速找方剂与条文' },
-  { name: '典籍', to: '/v3', step: '02 读',
+  { name: '书库', to: '/v3', step: '02 读',
     color: 'linear-gradient(150deg,#4F9BFF,#2F6BFF)',
     paths: ['M12 6c-2-1.5-5-2-9-1v13c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1Z', 'M12 6v13'],
-    desc: '按章节精读伤寒论、金匮要略原文' },
+    desc: '取一本书从目录读起，接着上次的位置读' },
   { name: '练习', to: '/v3/practice', step: '03 练',
     color: 'linear-gradient(150deg,#FFB13D,#FF8A00)',
     paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 7v5l3.5 2'],
@@ -211,19 +190,8 @@ const more = [
 .banner-art{position:absolute;right:36px;bottom:0;width:clamp(280px,30vw,340px);z-index:1}
 .banner-art svg{width:100%;height:auto;display:block}
 
-/* 继续阅读 */
-.resume{
-  display:flex;align-items:center;gap:14px;margin-top:18px;padding:14px 20px;
-  border-radius:14px;background:#fff;border:1px solid #DCEBFF;
-  box-shadow:0 6px 18px rgba(47,123,255,.07);transition:transform .18s var(--ease),box-shadow .18s var(--ease);
-}
-.resume:hover{transform:translateY(-2px);box-shadow:0 14px 28px rgba(47,123,255,.14);border-color:#C3DDFF}
-.resume-tag{flex:none;padding:3px 10px;border-radius:999px;background:#EAF1FF;color:#1E56C8;
-  font-size:12px;font-weight:600;letter-spacing:1px}
-.resume-text{display:flex;flex-direction:column;gap:2px;min-width:0}
-.resume-text b{font-size:15px;font-weight:700;color:#17418F;letter-spacing:.5px}
-.resume-text span{font-size:12.5px;color:#8AA3C4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.resume-go{margin-left:auto;flex:none;font-size:13px;font-weight:600;color:#2F6BFF}
+/* 续读条与书库首屏同一个组件，这里只补上它与横幅之间的间距 */
+.home-resume{margin-top:18px}
 
 /* 分区标题 */
 .section-title{display:flex;align-items:center;gap:10px;margin:34px 2px 18px;flex-wrap:wrap}

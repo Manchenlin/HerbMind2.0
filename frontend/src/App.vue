@@ -28,12 +28,19 @@ import ServiceStatus from '@/components/ServiceStatus.vue'
 
 const route = useRoute()
 
-// 首页与登录页是整屏布局，其余页面统一显示返回键
-const showBack = computed(() => route.path !== '/' && route.path !== '/login')
+// 首屏三页（书库 / 主页 / 登录）是整屏布局，不叠返回栏；阅读页自带页头，也不叠
+const showBack = computed(
+  () =>
+    route.path !== '/' &&
+    route.path !== '/login' &&
+    route.path !== '/home' &&
+    route.path !== '/v3' &&
+    !route.path.startsWith('/v3/read')
+)
 
 /** 详情页没有「列表父级」可言，统一回它所属的一级栏目 */
 const DETAIL_PARENT: Record<string, string> = {
-  '/home': '/',
+  '/home': '/v3',
   '/node': '/library',
   '/formula': '/library',
   '/case': '/cases',
@@ -42,7 +49,7 @@ const DETAIL_PARENT: Record<string, string> = {
 
 const backTo = computed(() => {
   const segs = route.path.split('/').filter(Boolean)
-  if (segs.length === 0) return '/'
+  if (segs.length === 0) return '/v3'
   if (segs.length === 1) {
     const top = `/${segs[0]}`
     // 第二界面（/home）下的所有一级页，返回键都回第二界面，而不是书库
@@ -53,9 +60,8 @@ const backTo = computed(() => {
 })
 
 const backLabel = computed(() => {
-  if (route.path === '/home') return '返回书架'
   if (backTo.value === '/home') return '返回主页'
-  if (backTo.value === '/') return '返回书架'
+  if (backTo.value === '/v3') return '返回书库'
   return '返回上一级'
 })
 

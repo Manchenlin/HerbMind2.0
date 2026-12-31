@@ -200,6 +200,18 @@ export interface Progress {
 /** 读回最后阅读位置；从未读过返回 null（FR-203、FR-702） */
 export const progress = () => request<Progress | null>('/api/app/progress')
 
+/** 每本书各记一份位置（FR-211），按最近更新排序；续读条与书库卡片共用这一份数据 */
+export interface BookProgress {
+  bookId: string
+  bookName: string
+  chapterId: string
+  chapterName: string
+  clauseNo: string | null
+  unitId: string
+  updatedAt: string
+}
+export const progressByBooks = () => request<BookProgress[]>('/api/app/progress/books')
+
 /** 内容规模（接入期只读端点，见 docs/05 §10.3） */
 export interface Stats {
   books: number
