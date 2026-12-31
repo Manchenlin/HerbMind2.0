@@ -152,7 +152,7 @@ const more = [
 
 <style scoped>
 .home{
-  min-height:calc(100vh - 62px);
+  min-height:calc(100vh - 38px);
   background:linear-gradient(180deg,#EAF4FF 0%,#DCEBFF 55%,#CFE3FF 100%);
 }
 .portal{max-width:1040px;margin:0 auto;padding:28px clamp(16px,4vw,28px) 56px}

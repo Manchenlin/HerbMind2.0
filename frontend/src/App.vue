@@ -1,20 +1,19 @@
 <template>
   <div id="progress"></div>
 
-  <!-- 首页 / 登录页：整屏门户，不叠返回栏；其余页面统一顶部返回键 -->
-  <template v-if="showBack">
-    <div class="backbar">
-      <RouterLink class="back" :to="backTo">
-        <span aria-hidden="true">←</span> {{ backLabel }}
-      </RouterLink>
-      <span class="brandmini">本草心智</span>
-    </div>
-    <main class="subpage">
-      <RouterView />
-    </main>
-  </template>
+  <!-- 页面切换统一走顶部面包屑：以首页为根，点哪级回哪级。
+       书库、阅读页、检索等都不再各自放返回按钮，避免同一件事有好几个入口。 -->
+  <header v-if="crumbs.length" class="crumbsbar">
+    <nav class="crumbs" aria-label="当前位置">
+      <template v-for="(c, i) in crumbs" :key="c.to + c.label">
+        <RouterLink v-if="c.clickable" class="crumb" :to="c.to">{{ c.label }}</RouterLink>
+        <span v-else class="crumb cur" aria-current="page">{{ c.label }}</span>
+        <span v-if="i < crumbs.length - 1" class="crumb-sep" aria-hidden="true">/</span>
+      </template>
+    </nav>
+  </header>
 
-  <main v-else>
+  <main :class="{ subpage: !bare }">
     <RouterView />
   </main>
 
@@ -25,45 +24,116 @@
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import ServiceStatus from '@/components/ServiceStatus.vue'
+import { readingTitle } from '@/lib/readingTitle'
 
 const route = useRoute()
 
-// 首屏三页（书库 / 主页 / 登录）是整屏布局，不叠返回栏；阅读页自带页头，也不叠
-const showBack = computed(
+/** 整屏页面自己铺满视口，不套 .subpage（否则会多出一层最大宽度与内边距） */
+const bare = computed(
   () =>
-    route.path !== '/' &&
-    route.path !== '/login' &&
-    route.path !== '/home' &&
-    route.path !== '/v3' &&
-    !route.path.startsWith('/v3/read')
+    route.path === '/home' ||
+    route.path === '/v3' ||
+    route.path.startsWith('/v3/read')
 )
 
-/** 详情页没有「列表父级」可言，统一回它所属的一级栏目 */
-const DETAIL_PARENT: Record<string, string> = {
-  '/home': '/v3',
-  '/node': '/library',
-  '/formula': '/library',
-  '/case': '/cases',
-  '/quote': '/search'
+interface Crumb {
+  label: string
+  to: string
+  clickable: boolean
 }
 
-const backTo = computed(() => {
-  const segs = route.path.split('/').filter(Boolean)
-  if (segs.length === 0) return '/v3'
-  if (segs.length === 1) {
-    const top = `/${segs[0]}`
-    // 第二界面（/home）下的所有一级页，返回键都回第二界面，而不是书库
-    return DETAIL_PARENT[top] ?? '/home'
-  }
-  // 多级页面回到它的一级栏目：/me/profile → /me、/train/session/1 → /train
-  return `/${segs[0]}`
-})
+/** 栏目下的页面：值即面包屑二级文字 */
+const PAGE_LABEL: Record<string, string> = {
+  '/v3/search': '检索',
+  '/v3/practice': '练习',
+  '/v3/review': '复习',
+  '/v3/wrong': '错题本',
+  '/v3/me': '我的',
+  '/v3/ask': '提问',
+  '/apply': '申请书目'
+}
 
-const backLabel = computed(() => {
-  if (backTo.value === '/home') return '返回主页'
-  if (backTo.value === '/v3') return '返回书库'
-  return '返回上一级'
+function labelOf(path: string): string {
+  if (path.startsWith('/v3/read/')) return readingTitle.value || '阅读原文'
+  if (path.startsWith('/v3/formula/')) return '方剂'
+  if (path.startsWith('/v3/case/')) return '医案'
+  if (path.startsWith('/v3/unit/')) return '原文单元'
+  return PAGE_LABEL[path] || (route.meta.title as string) || '当前页'
+}
+
+/**
+ * 面包屑：一级固定「首页」，书库链路上再挂「书库」，最后是当前页。
+ * 阅读页的当前级（书名）也可点：点了回到同一位置，只当刷新，不会把人弹回第一节。
+ */
+const crumbs = computed<Crumb[]>(() => {
+  const path = route.path
+  if (path === '/login') return []
+
+  if (path === '/home') return [{ label: '首页', to: '/home', clickable: false }]
+
+  const list: Crumb[] = [{ label: '首页', to: '/home', clickable: true }]
+  if (path === '/v3') {
+    list.push({ label: '书库', to: '/v3', clickable: false })
+    return list
+  }
+  if (path.startsWith('/v3/')) {
+    list.push({ label: '书库', to: '/v3', clickable: true })
+    list.push({
+      label: labelOf(path),
+      // route.path 不含查询串：阅读页点书名等于回到"该书上次位置"，只当刷新
+      to: path,
+      clickable: path.startsWith('/v3/read/')
+    })
+    return list
+  }
+  list.push({ label: labelOf(path), to: path, clickable: false })
+  return list
 })
 
 onMounted(() => document.body.classList.add('loaded'))
 </script>
+
+<style>
+/* 顶部面包屑：独占一行、贴最顶端，窄屏也全显示，只做横向滚动 */
+.crumbsbar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  padding: 9px clamp(14px, 4vw, 40px);
+  background: rgba(255, 255, 255, 0.55);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.55);
+}
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.crumbs::-webkit-scrollbar {
+  display: none;
+}
+.crumb {
+  color: #4a6a94;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 2px 0;
+}
+a.crumb:hover {
+  color: #1f63f2;
+}
+.crumb.cur {
+  color: #17418f;
+  font-weight: 700;
+  cursor: default;
+}
+.crumb-sep {
+  color: #b6c6de;
+  font-size: 12px;
+}
+</style>

@@ -2,7 +2,6 @@
   <div class="v3-reader" :class="[`theme-${theme}`, `font-${font}`]">
     <header class="head">
       <button class="btn ghost sm only-mobile" type="button" @click="drawer = true">目录</button>
-      <RouterLink class="btn ghost sm" to="/v3">← 书库</RouterLink>
       <span class="book">{{ bookName }}</span>
       <span class="spacer"></span>
       <button class="btn ghost sm" type="button" @click="settingsOpen = !settingsOpen">阅读设置</button>
@@ -121,6 +120,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { readingTitle } from '@/lib/readingTitle'
 import {
   books,
   chapterUnits,
@@ -155,6 +155,15 @@ const bookId = computed(() => String(route.params.bookId))
 const activeId = ref(String(route.query.chapterId || ''))
 /** 本次进入要定位到的那一段，定位一次后清空，避免翻章又跳回去 */
 const startUnit = ref(String(route.query.unitId || ''))
+
+/* 顶部面包屑点书名会去掉章段参数：视作"刷新"，按该书上次位置重新定位，
+   人还停在原地，不会被打回第一节。翻章走 select()，那里的 replace 一定带章，不会触发。 */
+watch(
+  () => route.query.chapterId,
+  (now, before) => {
+    if (!now && before) void load()
+  }
+)
 
 interface FlatChapter {
   id: string
@@ -279,14 +288,17 @@ async function loadChapter() {
   error.value = ''
   try {
     chapter.value = await chapterUnits(bookId.value, activeId.value)
-    await nextTick()
-    scrollToAnchor()
-    observeUnits()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '正文加载失败'
   } finally {
     loading.value = false
   }
+  // 正文进 DOM 之后才能定位与挂观察器：之前这里在 loading=true 时调用，
+  // 模板还停在"正文加载中…"，document.getElementById 与 querySelectorAll 都取不到节点，
+  // 结果是既定位不到上次的段、也永远不写进度（FR-211 的根因）。
+  await nextTick()
+  scrollToAnchor()
+  observeUnits()
 }
 
 /* 阅读进度：真的读过才记（FR-203、FR-211）
@@ -316,13 +328,16 @@ function observeUnits() {
   observer?.disconnect()
   const root = bodyEl.value
   if (!root || typeof IntersectionObserver === 'undefined') return
+  // root 用视口而不是正文容器：正文不是独立滚动区（整页随窗口滚），
+  // 拿容器当 root 时"段相对容器"的位置在滚动中不变，回调只会在挂载时来一次，
+  // 于是无论读多久都只记下第一段（这就是"历史总停在卷首"的另一半原因）。
   observer = new IntersectionObserver(
     (entries) => {
       const hit = entries.find((e) => e.isIntersecting)
       const unitId = (hit?.target as HTMLElement | undefined)?.dataset.unit
       if (unitId) scheduleSave(unitId)
     },
-    { rootMargin: '-72px 0px -62% 0px', threshold: 0 }
+    { root: null, rootMargin: '-72px 0px -62% 0px', threshold: 0 }
   )
   root.querySelectorAll<HTMLElement>('.unit').forEach((el) => observer?.observe(el))
 }
@@ -352,6 +367,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   flushSave()
   observer?.disconnect()
+  readingTitle.value = ''
   window.removeEventListener('wheel', onUserInput)
   window.removeEventListener('touchstart', onUserInput)
   window.removeEventListener('keydown', onUserInput)
@@ -377,6 +393,7 @@ async function load() {
   try {
     const all = await books()
     bookName.value = all.find((b) => b.bookId === bookId.value)?.name || ''
+    readingTitle.value = bookName.value
     tree.value = await chapters(bookId.value)
     flat.value = flatten(tree.value)
     // 默认展开两级：一本书通常只有一两个一级章，全折叠等于没有目录

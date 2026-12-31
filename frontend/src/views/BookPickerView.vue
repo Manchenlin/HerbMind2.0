@@ -1,7 +1,5 @@
 <template>
   <div class="hall">
-    <RouterLink class="to-home" to="/home">主页 →</RouterLink>
-
     <header class="head">
       <div class="eyebrow">HERBMIND · 书库</div>
       <h1>书库</h1>
@@ -222,32 +220,13 @@ onMounted(() => {
 <style scoped>
 .hall {
   position: relative;
-  min-height: 100vh;
+  min-height: calc(100vh - 38px);
   display: flex;
   flex-direction: column;
   justify-content: center;
   padding: clamp(40px, 7vh, 90px) clamp(16px, 4vw, 48px) 48px;
   max-width: 1080px;
   margin: 0 auto;
-}
-
-/* 书库即首屏：主页仍在，收成右上角一条细链，不跟书排抢位置 */
-.to-home {
-  position: absolute;
-  top: 22px;
-  right: clamp(16px, 4vw, 48px);
-  padding: 6px 14px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  color: #51637a;
-  background: rgba(255, 255, 255, 0.6);
-  border: 1px solid rgba(11, 37, 69, 0.1);
-  transition: color 0.16s ease, background 0.16s ease;
-}
-.to-home:hover {
-  color: #0b2545;
-  background: #fff;
 }
 
 .shelf-resume {
