@@ -62,6 +62,13 @@ function labelOf(path: string): string {
 }
 
 /**
+ * 真正挂在「书库」下面、要从书里点进去的页面。
+ * 注意别按 `/v3/` 前缀一刀切：检索、练习、复习、错题本、我的、提问都是与书库并列的一级入口，
+ * 把它们当成书库的子页，面包屑就成了「首页 / 书库 / 检索」，多出一层不存在的层级。
+ */
+const BOOK_SCOPED = ['/v3/read/', '/v3/formula/', '/v3/case/', '/v3/unit/']
+
+/**
  * 面包屑：一级固定「首页」，书库链路上再挂「书库」，最后是当前页。
  * 阅读页的当前级（书名）也可点：点了回到同一位置，只当刷新，不会把人弹回第一节。
  */
@@ -76,7 +83,7 @@ const crumbs = computed<Crumb[]>(() => {
     list.push({ label: '书库', to: '/v3', clickable: false })
     return list
   }
-  if (path.startsWith('/v3/')) {
+  if (BOOK_SCOPED.some((prefix) => path.startsWith(prefix))) {
     list.push({ label: '书库', to: '/v3', clickable: true })
     list.push({
       label: labelOf(path),
