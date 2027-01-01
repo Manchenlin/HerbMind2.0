@@ -32,7 +32,7 @@ FR-211,api,GET /api/app/progress/books;GET /api/app/progress;PUT /api/app/progre
 FR-212,ui,,页面切换统一为顶部面包屑（首页为根、层级可点、窄屏全显示），各页不再自放返回键；纯前端，无接口（v0.54，D-104）
 FR-821,api,POST /api/admin/import-tasks;GET /api/admin/import-tasks/{id}/report,md 底本按 # 定级；报告 sourceFormat=md；docx／txt 直导保留但不推荐
 FR-822,api,GET /api/admin/import-tasks/{id}/report;POST /api/admin/import-tasks/{id}/retry,汉字序列逐字比对；不通过整批阻断，可带 acceptMdDiff=true 确认放行并写审计
-FR-823,ui,,转换助手的技能包与平台指令为前端常量，无接口
+FR-823,ui,,转换助手四平台指令为前端常量，无接口；技能包下载已移除（2026-01-01，D-107）
 FR-301,api,GET /api/app/formulas?name=,同名跨书分组返回，不合并
 FR-302,api,GET /api/app/formulas/{id},组成 + 出处条文 + 跨书差异三段
 FR-303,api,GET /api/app/formulas/{id};POST /api/app/formulas/compare,逐味并列，不取标准组成
@@ -98,3 +98,4 @@ FR-815,api,GET /api/admin/import-tasks/{id}/report;GET /api/admin/audit-logs;GET
 FR-816,rule,,种子与在线确认写同一份 vocab_item，靠 source 列区分（v1.8 补）
 FR-817,api,POST /api/admin/import-tasks/{id}/collisions/{collisionId}/resolve;GET /api/admin/import-tasks/{id}/review-items?type=&page=,三处置＋挂起队列（v1.8 补）
 FR-820,api,DELETE /api/admin/books/{id};GET /api/admin/books?status=,删书与内容、清理收藏与笔记；词表与审计保留（v1.9 补，D-101）
+FR-824,api,POST /api/admin/questions/import,题目导入：md 解析＋逐题校验＋内容指纹去重后直接入库，不建 question_unit（v1.10 补，D-107）

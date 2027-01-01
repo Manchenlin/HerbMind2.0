@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 9a5a852aabae1599 -->
+<!-- SOURCE_HASH: bb5ac13c3b97050a -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 68 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 69 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -851,6 +851,37 @@
 | `createdAt` | string | 带时区的 ISO-8601 |
 
 错误：`1002` 分页越界。页码越界返空 `list` 与真实 `total`。
+<!-- HAND:END -->
+
+### `POST /api/admin/questions/import`
+
+题目导入：`multipart`（`file` 为 md + `bookId` + 可重复的 `types`），同步解析、逐题校验后**直接入库**；不建 `question_unit`，书目写在 `question.book_id`；坏题跳过逐条给原因、重复按内容指纹跳过、缺题型显式回报（v0.58，`FR-824`）
+
+- **覆盖需求**：`FR-824`
+
+<!-- HAND:BEGIN POST /api/admin/questions/import -->
+#### 请求
+
+`multipart/form-data`：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `file` | 文件 | 是 | md 题目文件，UTF-8（含 BOM 自动剥除）；结构为 `# 选择题／# 组成匹配／# 类方比较` 分节，节内 `## 第 N 题`，题内 `- 题干:`／`- 选项A:…`／`- 答案:`；末尾可带 `# 本次未产出的题型` |
+| `bookId` | string | 是 | 题目所属书目，只接受 `status='已入库'`；未入库返 3005，不存在返 3001 |
+| `types` | string（可重复） | 否 | 要导入的题型，取值 `选择题`／`组成匹配`／`类方比较`；省略＝三种全导，非法值返 1001 |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `bookId` | string | 实际入库书目 |
+| `bookTitle` | string | 书目名（回显用） |
+| `requestedTypes` | string[] | 本次实际处理的题型（去重后） |
+| `byType` | object | 题型 → 本次新增题目数 |
+| `success` | int | 入库题数 |
+| `skipped` | int | 按内容指纹判定为重复而跳过的题数 |
+| `failed` | array | `{type,index,reason}`：题干空、选项 2～8 之外、选项重复、答案不在选项里，逐条给原因，不入库 |
+| `missingTypes` | array | `{type,reason}`：所选题型在文件里没有题目；原因优先取文件末尾声明，未写则为「文件中未出现该题型的题目」 |
 <!-- HAND:END -->
 
 ## 阅读（UC-05）
