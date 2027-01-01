@@ -221,7 +221,8 @@ public class VocabOpsService {
     private Map<String, Object> formulaView(ReviewRepository.FormulaAcross formula) {
         String context = reviewRepo.firstMentionText(formula.formulaId()).orElse(formula.name());
         Map<String, Object> item = pendingItem(TYPE_FORMULA, formula.name(), formula.name(),
-                excerpt(context), "书中认出的方名，词表里没有（或登记为否）；确认后立即计入匹配率与题池，登记别名只对之后的导入生效",
+                excerptAround(context, formula.name()),
+                "书中认出的方名，词表里没有（或登记为否）；确认后立即计入匹配率与题池，登记别名只对之后的导入生效",
                 formula.formulaId());
         item.put("occurrences", formula.bookCount());
         item.put("bookCount", formula.bookCount());
@@ -264,6 +265,24 @@ public class VocabOpsService {
         }
         String flat = text.replaceAll("\\s+", " ").strip();
         return flat.length() <= 80 ? flat : flat.substring(0, 80) + "…";
+    }
+
+    /**
+     * 以名字为中心截一段：同一段正文里可能认出好几个方名，若各取整段开头，
+     * 列表上几行会显示成一模一样的原文，看不出差别。
+     */
+    private String excerptAround(String text, String name) {
+        if (text == null) {
+            return "";
+        }
+        String flat = text.replaceAll("\\s+", " ").strip();
+        int at = name == null ? -1 : flat.indexOf(name);
+        if (at < 0) {
+            return excerpt(flat);
+        }
+        int from = Math.max(0, at - 24);
+        int to = Math.min(flat.length(), at + name.length() + 48);
+        return (from > 0 ? "…" : "") + flat.substring(from, to) + (to < flat.length() ? "…" : "");
     }
 
     /** 待办类型只认三个代码与三个中文标签；省略即三类合并。 */
