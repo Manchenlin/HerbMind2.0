@@ -176,6 +176,7 @@ def main() -> None:
         "",
         "| 日期 | 变更 |",
         "|---|---|",
+        "| 2027-01-01 | 随 `docs/05` v0.55 重生成：新增 `GET /api/admin/vocab-pending`（跨全库待处理清单，另返 `counts`）与 `GET /api/admin/vocab-revisions`（变更流水，按修订号倒序）；`GET /api/admin/vocab-items` 补 `q` 按名搜索。方法数 66→68。 |",
         "| 2026-12-31 | 随 `docs/05` v0.54 重生成：`POST /api/admin/import-tasks` 的 `bookId` 改可空并新增 `title／author／dynasty／edition` 四项元数据（缺书时现场建「待导入」书目，响应加 `bookId`、`bookCreated`）；`POST /api/app/book-applications` 的 `catalog` 改非必填。方法数不变（66）。 |",
         "| 2026-12-31 | 随 `docs/05` v0.53 重生成：新增 `GET /api/app/progress/books`（各书上次位置，按最近更新排序，`FR-211`）；`GET／PUT /api/app/progress` 语义收为「最近更新的一本」，路径与字段不变。方法数 65→66。 |",
         "| 2026-12-30 | 随 `docs/05` v0.47 重生成：申请提交改 `multipart` 并补 `file`，新增申请原文下载两处与 `POST /api/admin/book-applications/{id}/import`；`approve`／`reject` 补 `manualConfirm`、`approve` 补 `importNow`；`import-tasks` 补 `applicationId` 与来源字段。方法数 54→57。 |",

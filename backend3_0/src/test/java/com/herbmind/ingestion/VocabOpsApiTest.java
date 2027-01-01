@@ -299,6 +299,95 @@ class VocabOpsApiTest {
                 String.class, collisionId)).isEqualTo("噪声");
     }
 
+    @Test
+    @DisplayName("词表待办：跨书汇总未入表药味与未确认碰撞，页签计数与筛选口径一致")
+    void vocabPendingAcrossBooks() throws Exception {
+        String bookId = createBook(BOOK_NAME);
+        String taskId = importBook(bookId);
+        String collisionId = reviewItems(taskId, "collision", "1", "20")
+                .path("list").get(0).path("targetId").asText();
+
+        JsonNode all = data(performGet("/api/admin/vocab-pending", null, Map.of("size", "100")));
+        JsonNode counts = all.path("counts");
+        assertThat(all.path("total").asInt()).isEqualTo(counts.path("herb").asInt()
+                + counts.path("formula").asInt() + counts.path("collision").asInt());
+
+        // 三类都是现查：本草未入表的两个药名出现在待办里，且与书、任务无关（跨书口径）
+        JsonNode herbs = pendingOf("herb");
+        assertThat(herbs.path("list").findValuesAsText("name")).contains("全虫", "陈枳壳");
+        assertThat(herbs.path("total").asInt()).isEqualTo(herbs.path("counts").path("herb").asInt());
+
+        boolean collisionFound = false;
+        for (JsonNode item : pendingOf("collision").path("list")) {
+            if (collisionId.equals(item.path("targetId").asText())) {
+                collisionFound = true;
+                assertThat(item.path("taskId").asText()).isEqualTo(taskId);
+                assertThat(item.path("bookId").asText()).isEqualTo(bookId);
+            }
+        }
+        assertThat(collisionFound).isTrue();
+
+        // 确认后待办少一条，不必重导（快照随动作刷新）
+        int before = herbs.path("counts").path("herb").asInt();
+        data(postJson("/api/admin/vocab-items/confirm", "{\"type\":\"herb\",\"name\":\"全虫\"}"));
+        assertThat(pendingOf("herb").path("counts").path("herb").asInt()).isEqualTo(before - 1);
+        assertThat(code(performGet("/api/admin/vocab-pending", null, Map.of("type", "随便")))).isEqualTo(1001);
+        assertThat(code(performGet("/api/admin/vocab-pending", null, Map.of("size", "101")))).isEqualTo(1002);
+    }
+
+    @Test
+    @DisplayName("词表变更流水：动作可筛、修订号与操作人可追，越界页返回空列表")
+    void vocabRevisions() throws Exception {
+        String bookId = createBook(BOOK_NAME);
+        importBook(bookId);
+        JsonNode confirmed = data(postJson("/api/admin/vocab-items/confirm",
+                "{\"type\":\"herb\",\"name\":\"全虫\"}"));
+        int revision = confirmed.path("revision").asInt();
+
+        JsonNode page = data(performGet("/api/admin/vocab-revisions", null,
+                Map.of("action", "确认新实体", "page", "1", "size", "100")));
+        assertThat(page.path("vocabRevision").asInt()).isEqualTo(vocab.currentRevision());
+        assertThat(page.path("list").get(0).path("revision").asInt()).isGreaterThanOrEqualTo(revision);
+        JsonNode mine = null;
+        for (JsonNode row : page.path("list")) {
+            if (row.path("revision").asInt() == revision) {
+                mine = row;
+            }
+        }
+        assertThat(mine).isNotNull();
+        assertThat(mine.path("action").asText()).isEqualTo("确认新实体");
+        assertThat(mine.path("target").asText()).isEqualTo("药味:全虫");
+        assertThat(mine.path("actorAccount").asText()).isEqualTo(admin.account());
+        assertThat(mine.path("detail").path("normName").asText()).isEqualTo("全虫");
+
+        JsonNode beyond = data(performGet("/api/admin/vocab-revisions", null,
+                Map.of("page", "999", "size", "20")));
+        assertThat(beyond.path("list")).isEmpty();
+        assertThat(beyond.path("total").asInt()).isPositive();
+        assertThat(code(performGet("/api/admin/vocab-revisions", null, Map.of("size", "101")))).isEqualTo(1002);
+    }
+
+    @Test
+    @DisplayName("词表条目按名搜索：命中时只回含该名的条目，搜不到返回空壳")
+    void searchVocabItems() throws Exception {
+        data(postJson("/api/admin/vocab-items/confirm", "{\"type\":\"herb\",\"name\":\"全虫\"}"));
+
+        JsonNode hit = data(performGet("/api/admin/vocab-items", null,
+                Map.of("q", "全虫", "size", "100")));
+        assertThat(hit.path("total").asInt()).isPositive();
+        assertThat(hit.path("list").findValuesAsText("display")).contains("全虫");
+
+        JsonNode miss = data(performGet("/api/admin/vocab-items", null,
+                Map.of("q", "根本不存在的名字")));
+        assertThat(miss.path("total").asInt()).isZero();
+        assertThat(miss.path("list")).isEmpty();
+    }
+
+    private JsonNode pendingOf(String type) throws Exception {
+        return data(performGet("/api/admin/vocab-pending", null,
+                Map.of("type", type, "page", "1", "size", "100")));
+    }
+
     private List<String> queueHerbNames(String taskId) throws Exception {
         List<String> refs = new ArrayList<>();
         reviewItems(taskId, "herb", "1", "50").path("list").forEach(item -> refs.add(item.path("ref").asText()));

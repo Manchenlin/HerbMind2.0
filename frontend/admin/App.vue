@@ -109,6 +109,7 @@ import TaskLookup from './views/TaskLookup.vue'
 import TaskDetail from './views/TaskDetail.vue'
 import Gaps from './views/Gaps.vue'
 import Conflicts from './views/Conflicts.vue'
+import Vocab from './views/Vocab.vue'
 import Audit from './views/Audit.vue'
 import { API_BASE, clearSession, getToken, getUser, sessionExpired } from './api/client'
 import { listApplications } from './api/admin'
@@ -263,6 +264,11 @@ const NAV = [
         path: '/conflicts',
         label: '冲突处置',
         icon: 'M4 8.5h13.5|m-3-3 3 3-3 3|M20 15.5H6.5|m3-3-3 3 3 3'
+      },
+      {
+        path: '/vocab',
+        label: '词表运营',
+        icon: 'M5 4.4h9.6a2 2 0 0 1 2 2v13.2H7a2 2 0 0 1-2-2V4.4Z|M8.4 8.6h5|M8.4 12.2h5|M8.4 15.8h3'
       }
     ]
   },
@@ -286,6 +292,7 @@ const TITLES: Record<string, string> = {
   '/task': '任务详情',
   '/gaps': '内容缺口',
   '/conflicts': '冲突处置',
+  '/vocab': '词表运营',
   '/audit': '审计日志'
 }
 
@@ -297,6 +304,7 @@ const CRUMBS: Record<string, string> = {
   '/task': '/import-tasks/{id}',
   '/gaps': '/gaps',
   '/conflicts': '/conflicts',
+  '/vocab': '/vocab-items',
   '/audit': '/audit-logs'
 }
 
@@ -308,6 +316,7 @@ const VIEWS: Record<string, unknown> = {
   '/task': TaskLookup,
   '/gaps': Gaps,
   '/conflicts': Conflicts,
+  '/vocab': Vocab,
   '/audit': Audit
 }
 

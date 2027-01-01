@@ -31,14 +31,15 @@ public class VocabOpsController {
         this.vocab = vocab;
     }
 
-    /** 词表条目列表：按类别与状态筛选，按归一值排序；`kind`／`status` 省略即不筛。 */
+    /** 词表条目列表：按类别、状态与名字筛选，按归一值排序；`kind`／`status`／`q` 省略即不筛。 */
     @GetMapping("/vocab-items")
     public ApiResponse<Map<String, Object>> items(
             @RequestParam(required = false) String kind,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        PageResult<Map<String, Object>> result = service.items(kind, status, page, size);
+        PageResult<Map<String, Object>> result = service.items(kind, status, q, page, size);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("list", result.list());
         data.put("total", result.total());
@@ -47,6 +48,27 @@ public class VocabOpsController {
         // 当前修订号跟在列表里：运营页一屏就能看到"这些条目是哪一版"
         data.put("vocabRevision", vocab.currentRevision());
         return ApiResponse.ok(data);
+    }
+
+    /**
+     * 词表待办：全库里还没进词表的药味与方名、全库未确认的碰撞（FR-812）。
+     * <p>分页外壳之上多给一个 {@code counts}（三类各自多少条），运营页的页签角标才有数。
+     */
+    @GetMapping("/vocab-pending")
+    public ApiResponse<Map<String, Object>> pending(
+            @RequestParam(required = false) String type,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(service.pending(type, page, size));
+    }
+
+    /** 词表变更流水：谁、何时、动了哪条、修订号（FR-815）。 */
+    @GetMapping("/vocab-revisions")
+    public ApiResponse<Map<String, Object>> revisions(
+            @RequestParam(required = false) String action,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(service.revisions(action, page, size));
     }
 
     @PostMapping("/vocab-items/confirm")

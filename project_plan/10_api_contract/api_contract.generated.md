@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 29487870aa4dc0e7 -->
+<!-- SOURCE_HASH: 0ac302eb6b3b2727 -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 66 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 68 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -696,13 +696,13 @@
 |---|---|---|
 <!-- HAND:END -->
 
-### `GET /api/admin/vocab-items?kind=&status=&page=&size=`
+### `GET /api/admin/vocab-items?kind=&status=&q=&page=&size=`
 
-词表条目列表（含别名与停用），随列表返回当前 `vocabRevision`（v0.50，`FR-812`）
+词表条目列表（含别名与停用），`q` 按名字搜（原字与归一值都比），随列表返回当前 `vocabRevision`（v0.55，`FR-812`）
 
 - **覆盖需求**：`FR-812`
 
-<!-- HAND:BEGIN GET /api/admin/vocab-items?kind=&status=&page=&size= -->
+<!-- HAND:BEGIN GET /api/admin/vocab-items?kind=&status=&q=&page=&size= -->
 #### 请求
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -766,6 +766,89 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
+<!-- HAND:END -->
+
+### `GET /api/admin/vocab-pending?type=&page=&size=`
+
+词表待处理清单：跨全库未入表的药味与方名、全库未确认的碰撞，另返三类 `counts`（v0.55，`FR-812`）
+
+- **覆盖需求**：`FR-812`
+
+<!-- HAND:BEGIN GET /api/admin/vocab-pending?type=&page=&size= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | string | 否 | `herb`／`formula`／`collision`，或中文「药味未匹配」「方名未确认／实体未匹配」「碰撞挂起」；省略即三类合并（药味→方名→碰撞） |
+| `page` | int | 否 | 从 1 起，默认 1 |
+| `size` | int | 否 | 1～100，默认 20 |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `list` | object[] | 待处理项，见下 |
+| `total` | number | 与 `type` 过滤后的总条数一致 |
+| `page` / `size` | number | 回显分页参数 |
+| `counts` | object | `{herb,formula,collision}` 三类各自条数（页签角标用），与 `type` 无关 |
+
+`list` 元素：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `type` | string | `herb`／`formula`／`collision` |
+| `label` | string | 中文标签 |
+| `name` | string \| null | 可拿去确认／登记别名／标为噪声的名字；碰撞为 `null` |
+| `ref` | string | 展示串：药味带出现次数，碰撞是两个显示值 |
+| `excerpt` | string | 出处示例（方名＋剂量）或原文摘录 |
+| `reason` | string | 为什么进清单 |
+| `targetId` | string | 药味 id／方剂 id／碰撞 id |
+| `occurrences` | number | 药味＝被引用次数，方名＝出现在几本书，碰撞＝1 |
+| `bookCount` | number | 涉及书目数 |
+| `books` | string \| null | 涉及书目名（方名与碰撞有值） |
+| `taskId` | string \| null | 碰撞挂着的那次导入任务（跳转用） |
+| `bookId` | string \| null | 碰撞所属书目 |
+
+错误：`1001` 类型不认识；`1002` 分页越界。
+<!-- HAND:END -->
+
+### `GET /api/admin/vocab-revisions?action=&page=&size=`
+
+词表变更流水：修订号、动作、对象、操作人、明细，按修订号倒序（v0.55，`FR-815`）
+
+- **覆盖需求**：`FR-815`
+
+<!-- HAND:BEGIN GET /api/admin/vocab-revisions?action=&page=&size= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `action` | string | 否 | `确认新实体`／`登记别名`／`标为噪声`／`种子合并`；省略不筛 |
+| `page` | int | 否 | 从 1 起，默认 1 |
+| `size` | int | 否 | 1～100，默认 20 |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `list` | object[] | 变更流水，按 `revision` 倒序 |
+| `total` | number | 符合条件的条数 |
+| `page` / `size` | number | 回显分页参数 |
+| `vocabRevision` | number | 当前修订号 |
+
+`list` 元素：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `revision` | number | 修订号（即主键，单调递增、只增不改） |
+| `action` | string | 动作 |
+| `target` | string \| null | 形如 `herb:黄芪` |
+| `actorId` | string \| null | 操作人 id，系统写入为 `system` |
+| `actorAccount` | string \| null | 左连 `app_user.openid`，取不到为 `null` |
+| `detail` | object \| null | 该次变更的明细（数量、名称、原因等） |
+| `createdAt` | string | 带时区的 ISO-8601 |
+
+错误：`1002` 分页越界。页码越界返空 `list` 与真实 `total`。
 <!-- HAND:END -->
 
 ## 阅读（UC-05）
@@ -1613,6 +1696,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2027-01-01 | 随 `docs/05` v0.55 重生成：新增 `GET /api/admin/vocab-pending`（跨全库待处理清单，另返 `counts`）与 `GET /api/admin/vocab-revisions`（变更流水，按修订号倒序）；`GET /api/admin/vocab-items` 补 `q` 按名搜索。方法数 66→68。 |
 | 2026-12-31 | 随 `docs/05` v0.54 重生成：`POST /api/admin/import-tasks` 的 `bookId` 改可空并新增 `title／author／dynasty／edition` 四项元数据（缺书时现场建「待导入」书目，响应加 `bookId`、`bookCreated`）；`POST /api/app/book-applications` 的 `catalog` 改非必填。方法数不变（66）。 |
 | 2026-12-31 | 随 `docs/05` v0.53 重生成：新增 `GET /api/app/progress/books`（各书上次位置，按最近更新排序，`FR-211`）；`GET／PUT /api/app/progress` 语义收为「最近更新的一本」，路径与字段不变。方法数 65→66。 |
 | 2026-12-30 | 随 `docs/05` v0.47 重生成：申请提交改 `multipart` 并补 `file`，新增申请原文下载两处与 `POST /api/admin/book-applications/{id}/import`；`approve`／`reject` 补 `manualConfirm`、`approve` 补 `importNow`；`import-tasks` 补 `applicationId` 与来源字段。方法数 54→57。 |

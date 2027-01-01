@@ -244,4 +244,59 @@ public class ReviewRepository {
                         + " WHERE u.book_id = ? AND c.created_at >= ?",
                 String.class, bookId, since);
     }
+
+    /* ─────────── 跨书待办（词表运营页用，FR-812） ───────────
+     * 上面几个方法是"一次一本任务"的校对口径；词表运营要的是"整个库里还有哪些名字没进词表"，
+     * 因此这里一律不带 book 条件，由调用方用内存快照判断"在不在词表"。 */
+
+    /** 药味本就不分书（herb 表跨书共享），这里只去掉 book 条件，另加涉及书数。 */
+    public record HerbAcross(String herbId, String name, String normName, int occurrences,
+                             int bookCount, String exampleFormula, String exampleDosage) {
+    }
+
+    public List<HerbAcross> herbsAcrossBooks() {
+        return jdbc.query(
+                "SELECT h.id, h.name, h.norm_name, count(*) AS n, count(DISTINCT f.book_id) AS books,"
+                        + " min(f.name) AS example, min(fh.dosage_text) AS dosage"
+                        + " FROM formula_herb fh JOIN herb h ON h.id = fh.herb_id"
+                        + " JOIN formula f ON f.id = fh.formula_id"
+                        + " GROUP BY h.id, h.name, h.norm_name"
+                        + " ORDER BY n DESC, h.norm_name",
+                (rs, i) -> new HerbAcross(rs.getString("id"), rs.getString("name"),
+                        rs.getString("norm_name"), rs.getInt("n"), rs.getInt("books"),
+                        rs.getString("example"), rs.getString("dosage")));
+    }
+
+    /** 同一个方名可能出现在多本书里，词表只按名认一条，故按 norm_name 聚合。 */
+    public record FormulaAcross(String formulaId, String name, String normName, int bookCount,
+                                String bookNames) {
+    }
+
+    public List<FormulaAcross> formulasAcrossBooks() {
+        return jdbc.query(
+                "SELECT min(f.id) AS id, min(f.name) AS name, f.norm_name, count(DISTINCT f.book_id) AS books,"
+                        + " string_agg(DISTINCT b.name, '、') AS book_names"
+                        + " FROM formula f JOIN book b ON b.id = f.book_id"
+                        + " GROUP BY f.norm_name ORDER BY books DESC, f.norm_name",
+                (rs, i) -> new FormulaAcross(rs.getString("id"), rs.getString("name"),
+                        rs.getString("norm_name"), rs.getInt("books"), rs.getString("book_names")));
+    }
+
+    /** 未确认的碰撞不区分任务：词表页要看到"全库还挂着哪些"。 */
+    public record CollisionAcross(String collisionId, String taskId, String bookId, String bookName,
+                                  String displayA, String displayB, OffsetDateTime createdAt) {
+    }
+
+    public List<CollisionAcross> pendingCollisionsAcrossTasks() {
+        return jdbc.query(
+                "SELECT c.id, c.import_task_id, t.book_id, b.name AS book_name,"
+                        + " c.display_a, c.display_b, c.created_at"
+                        + " FROM norm_collision c JOIN import_task t ON t.id = c.import_task_id"
+                        + " LEFT JOIN book b ON b.id = t.book_id"
+                        + " WHERE c.verdict = '未确认' ORDER BY c.created_at, c.id",
+                (rs, i) -> new CollisionAcross(rs.getString("id"), rs.getString("import_task_id"),
+                        rs.getString("book_id"), rs.getString("book_name"),
+                        rs.getString("display_a"), rs.getString("display_b"),
+                        rs.getObject("created_at", OffsetDateTime.class)));
+    }
 }

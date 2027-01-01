@@ -1,10 +1,12 @@
 package com.herbmind.ingestion.vocab;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,36 +83,94 @@ public class VocabRepository {
         return revision == null ? 0 : revision;
     }
 
-    public long count(String kind, String status) {
-        StringBuilder sql = new StringBuilder("SELECT count(*) FROM vocab_item WHERE 1 = 1");
+    public long count(String kind, String status, String keyword) {
         List<Object> args = new java.util.ArrayList<>();
-        if (kind != null) {
-            sql.append(" AND kind = ?");
-            args.add(kind);
-        }
-        if (status != null) {
-            sql.append(" AND status = ?");
-            args.add(status);
-        }
-        Long n = jdbc.queryForObject(sql.toString(), Long.class, args.toArray());
+        String where = where(kind, status, keyword, args);
+        Long n = jdbc.queryForObject("SELECT count(*) FROM vocab_item" + where, Long.class, args.toArray());
         return n == null ? 0 : n;
     }
 
-    public List<Item> page(String kind, String status, int limit, int offset) {
-        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM vocab_item WHERE 1 = 1");
+    public List<Item> page(String kind, String status, String keyword, int limit, int offset) {
         List<Object> args = new java.util.ArrayList<>();
+        String where = where(kind, status, keyword, args);
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query("SELECT " + COLUMNS + " FROM vocab_item" + where
+                        + " ORDER BY kind, norm_name LIMIT ? OFFSET ?",
+                VocabRepository::map, args.toArray());
+    }
+
+    /** 搜名同时比显示值与归一值：管理员输入繁体也能搜到（归一值已收敛为简体），输入简体也能命中繁体原字。 */
+    private String where(String kind, String status, String keyword, List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         if (kind != null) {
-            sql.append(" AND kind = ?");
+            where.append(" AND kind = ?");
             args.add(kind);
         }
         if (status != null) {
-            sql.append(" AND status = ?");
+            where.append(" AND status = ?");
             args.add(status);
         }
-        sql.append(" ORDER BY kind, norm_name LIMIT ? OFFSET ?");
+        if (keyword != null) {
+            where.append(" AND (position(? in display) > 0 OR position(? in norm_name) > 0)");
+            args.add(keyword);
+            args.add(keyword);
+        }
+        return where.toString();
+    }
+
+    public record Revision(int revision, String action, String target, String actorId,
+                           String actorAccount, JsonNode detail, OffsetDateTime createdAt) {
+    }
+
+    public long countRevisions(String action) {
+        List<Object> args = new java.util.ArrayList<>();
+        String where = revisionWhere(action, args);
+        Long n = jdbc.queryForObject("SELECT count(*) FROM vocab_revision v" + where, Long.class,
+                args.toArray());
+        return n == null ? 0 : n;
+    }
+
+    /** 修订流水：只读，按修订号倒序（最新在前）。 */
+    public List<Revision> revisions(String action, int limit, int offset) {
+        List<Object> args = new java.util.ArrayList<>();
+        String where = revisionWhere(action, args);
         args.add(limit);
         args.add(offset);
-        return jdbc.query(sql.toString(), VocabRepository::map, args.toArray());
+        return jdbc.query("SELECT v.revision, v.action, v.target, v.actor_id, u.openid AS actor_account,"
+                        + " v.detail::text AS detail, v.created_at"
+                        + " FROM vocab_revision v LEFT JOIN app_user u ON u.id = v.actor_id"
+                        + where
+                        + " ORDER BY v.revision DESC LIMIT ? OFFSET ?",
+                (rs, i) -> new Revision(
+                        rs.getInt("revision"),
+                        rs.getString("action"),
+                        rs.getString("target"),
+                        rs.getString("actor_id"),
+                        rs.getString("actor_account"),
+                        readDetail(rs.getString("detail")),
+                        rs.getObject("created_at", OffsetDateTime.class)),
+                args.toArray());
+    }
+
+    private String revisionWhere(String action, List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (action != null) {
+            where.append(" AND v.action = ?");
+            args.add(action);
+        }
+        return where.toString();
+    }
+
+    private JsonNode readDetail(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return json.readTree(text);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("词表修订明细解析失败", e);
+        }
     }
 
     private static Item map(java.sql.ResultSet rs, int i) throws java.sql.SQLException {

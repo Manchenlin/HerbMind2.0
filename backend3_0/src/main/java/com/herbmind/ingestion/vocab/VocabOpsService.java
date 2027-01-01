@@ -3,6 +3,7 @@ package com.herbmind.ingestion.vocab;
 import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
 import com.herbmind.common.api.PageResult;
+import com.herbmind.ingestion.ReviewRepository;
 import com.herbmind.security.AuditLogWriter;
 import com.herbmind.norm.NormService;
 import org.springframework.stereotype.Service;
@@ -24,17 +25,38 @@ import java.util.UUID;
 @Service
 public class VocabOpsService {
 
+    private static final String TYPE_HERB = "herb";
+    private static final String TYPE_FORMULA = "formula";
+    private static final String TYPE_COLLISION = "collision";
+    private static final Map<String, String> PENDING_LABELS = Map.of(
+            TYPE_HERB, "药味未匹配",
+            TYPE_FORMULA, "方名未确认",
+            TYPE_COLLISION, "碰撞挂起");
+    private static final Map<String, String> PENDING_ALIASES = Map.ofEntries(
+            Map.entry(TYPE_HERB, TYPE_HERB),
+            Map.entry("药味未匹配", TYPE_HERB),
+            Map.entry("药味", TYPE_HERB),
+            Map.entry(TYPE_FORMULA, TYPE_FORMULA),
+            Map.entry("方名未确认", TYPE_FORMULA),
+            Map.entry("实体未匹配", TYPE_FORMULA),
+            Map.entry("方名", TYPE_FORMULA),
+            Map.entry(TYPE_COLLISION, TYPE_COLLISION),
+            Map.entry("碰撞挂起", TYPE_COLLISION),
+            Map.entry("碰撞", TYPE_COLLISION));
+
     private final VocabRepository repo;
     private final VocabService vocab;
     private final NormService norm;
     private final AuditLogWriter audit;
+    private final ReviewRepository reviewRepo;
 
     public VocabOpsService(VocabRepository repo, VocabService vocab, NormService norm,
-                           AuditLogWriter audit) {
+                           AuditLogWriter audit, ReviewRepository reviewRepo) {
         this.repo = repo;
         this.vocab = vocab;
         this.norm = norm;
         this.audit = audit;
+        this.reviewRepo = reviewRepo;
     }
 
     public record ConfirmRequest(String type, String name, String normName, List<String> aliases) {
@@ -46,7 +68,8 @@ public class VocabOpsService {
     public record RejectRequest(String type, String name, String reason) {
     }
 
-    public PageResult<Map<String, Object>> items(String kind, String status, int page, int size) {
+    public PageResult<Map<String, Object>> items(String kind, String status, String keyword,
+                                                  int page, int size) {
         if (page < 1 || size < 1 || size > PageResult.MAX_SIZE) {
             throw new BizException(ErrorCode.PAGE_OUT_OF_RANGE, "分页参数越界：page 从 1 起，size 在 1～100 之间");
         }
@@ -55,15 +78,205 @@ public class VocabOpsService {
         if (selectedStatus != null && !"active".equals(selectedStatus) && !"stopped".equals(selectedStatus)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "状态只支持 active／stopped");
         }
-        long total = repo.count(selectedKind, selectedStatus);
+        String selectedKeyword = blankToNull(keyword);
+        long total = repo.count(selectedKind, selectedStatus, selectedKeyword);
         if ((long) (page - 1) * size >= total) {
             return PageResult.empty(page, size);
         }
         List<Map<String, Object>> list = new ArrayList<>();
-        for (VocabRepository.Item item : repo.page(selectedKind, selectedStatus, size, (page - 1) * size)) {
+        for (VocabRepository.Item item : repo.page(selectedKind, selectedStatus, selectedKeyword,
+                size, (page - 1) * size)) {
             list.add(view(item));
         }
         return PageResult.of(list, total, page, size);
+    }
+
+    /** 变更流水（FR-815）：谁、什么时候、动了哪条、修订号涨到几；按修订号倒序。 */
+    public Map<String, Object> revisions(String action, int page, int size) {
+        if (page < 1 || size < 1 || size > PageResult.MAX_SIZE) {
+            throw new BizException(ErrorCode.PAGE_OUT_OF_RANGE, "分页参数越界：page 从 1 起，size 在 1～100 之间");
+        }
+        String selected = blankToNull(action);
+        long total = repo.countRevisions(selected);
+        List<Map<String, Object>> list = new ArrayList<>();
+        if ((long) (page - 1) * size < total) {
+            for (VocabRepository.Revision row : repo.revisions(selected, size, (page - 1) * size)) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("revision", row.revision());
+                item.put("action", row.action());
+                item.put("target", row.target());
+                item.put("actorId", row.actorId());
+                item.put("actorAccount", row.actorAccount());
+                item.put("detail", row.detail());
+                item.put("createdAt", row.createdAt());
+                list.add(item);
+            }
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("list", list);
+        data.put("total", total);
+        data.put("page", page);
+        data.put("size", size);
+        data.put("vocabRevision", vocab.currentRevision());
+        return data;
+    }
+
+    /**
+     * 词表待办（FR-812）：整个库里还没进词表的药味、方名，加上全库挂着的碰撞。
+     * <p>三类都是现查，不落队列：词表一确认，下一次查询里它就消失了。药味只列词表外且没被停用的，
+     * 方名只列"登记为否"或查无此项的；碰撞只列未确认的。碰撞本身不在这里处置，
+     * 因为"补写入库"要依赖导入时存下的载荷，得回导入任务里做。
+     */
+    public Map<String, Object> pending(String type, int page, int size) {
+        if (page < 1 || size < 1 || size > PageResult.MAX_SIZE) {
+            throw new BizException(ErrorCode.PAGE_OUT_OF_RANGE, "分页参数越界：page 从 1 起，size 在 1～100 之间");
+        }
+        String selected = normalizePendingType(type);
+
+        List<ReviewRepository.HerbAcross> herbs = unmatchedHerbs();
+        List<ReviewRepository.FormulaAcross> formulas = unmatchedFormulas();
+        List<ReviewRepository.CollisionAcross> collisions = reviewRepo.pendingCollisionsAcrossTasks();
+
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put(TYPE_HERB, herbs.size());
+        counts.put(TYPE_FORMULA, formulas.size());
+        counts.put(TYPE_COLLISION, collisions.size());
+
+        int total = selected == null
+                ? herbs.size() + formulas.size() + collisions.size()
+                : counts.get(selected);
+        long offsetLong = (long) (page - 1) * size;
+        List<Map<String, Object>> list = new ArrayList<>();
+        if (offsetLong < total) {
+            int offset = (int) offsetLong;
+            int end = (int) Math.min(total, offsetLong + size);
+            if (selected == null) {
+                // 顺序固定：药味 → 方名 → 碰撞，与任务页的待校对队列一致
+                int cursor = 0;
+                cursor = sliceInto(list, TYPE_HERB, cursor, offset, end, herbs.size(),
+                        from -> herbView(herbs.get(from)));
+                cursor = sliceInto(list, TYPE_FORMULA, cursor, offset, end, formulas.size(),
+                        from -> formulaView(formulas.get(from)));
+                sliceInto(list, TYPE_COLLISION, cursor, offset, end, collisions.size(),
+                        from -> collisionView(collisions.get(from)));
+            } else if (TYPE_HERB.equals(selected)) {
+                sliceInto(list, TYPE_HERB, 0, offset, end, herbs.size(), from -> herbView(herbs.get(from)));
+            } else if (TYPE_FORMULA.equals(selected)) {
+                sliceInto(list, TYPE_FORMULA, 0, offset, end, formulas.size(),
+                        from -> formulaView(formulas.get(from)));
+            } else {
+                sliceInto(list, TYPE_COLLISION, 0, offset, end, collisions.size(),
+                        from -> collisionView(collisions.get(from)));
+            }
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("list", list);
+        data.put("total", total);
+        data.put("page", page);
+        data.put("size", size);
+        data.put("counts", counts);
+        return data;
+    }
+
+    /** 把某一类在 [offset,end) 窗口内的那一段追加进结果，返回该类在全表里的"结束游标"。 */
+    private int sliceInto(List<Map<String, Object>> target, String type, int cursor, int offset, int end,
+                          int count, java.util.function.IntFunction<Map<String, Object>> view) {
+        int start = cursor;
+        int stop = cursor + count;
+        int from = Math.max(offset, start);
+        int to = Math.min(end, stop);
+        for (int i = from; i < to; i++) {
+            target.add(view.apply(i - start));
+        }
+        return stop;
+    }
+
+    private List<ReviewRepository.HerbAcross> unmatchedHerbs() {
+        return reviewRepo.herbsAcrossBooks().stream()
+                .filter(h -> !vocab.herbRegistered(h.normName()) && !vocab.isStopped(h.normName()))
+                .toList();
+    }
+
+    private List<ReviewRepository.FormulaAcross> unmatchedFormulas() {
+        return reviewRepo.formulasAcrossBooks().stream()
+                .filter(f -> !vocab.inVocab(f.normName()))
+                .toList();
+    }
+
+    private Map<String, Object> herbView(ReviewRepository.HerbAcross herb) {
+        String dosage = herb.exampleDosage() == null ? "" : "（" + herb.exampleDosage() + "）";
+        Map<String, Object> item = pendingItem(TYPE_HERB, herb.name(), herb.name() + " ×" + herb.occurrences(),
+                herb.exampleFormula() + dosage,
+                "药名不在词表：组成已入库但不参与判分，确认后下一轮即可判分", herb.herbId());
+        item.put("occurrences", herb.occurrences());
+        item.put("bookCount", herb.bookCount());
+        item.put("books", null);
+        item.put("taskId", null);
+        item.put("bookId", null);
+        return item;
+    }
+
+    private Map<String, Object> formulaView(ReviewRepository.FormulaAcross formula) {
+        String context = reviewRepo.firstMentionText(formula.formulaId()).orElse(formula.name());
+        Map<String, Object> item = pendingItem(TYPE_FORMULA, formula.name(), formula.name(),
+                excerpt(context), "方名不在受控词表，未计入匹配率；确认或登记别名后重导才生效",
+                formula.formulaId());
+        item.put("occurrences", formula.bookCount());
+        item.put("bookCount", formula.bookCount());
+        item.put("books", formula.bookNames());
+        item.put("taskId", null);
+        item.put("bookId", null);
+        return item;
+    }
+
+    private Map<String, Object> collisionView(ReviewRepository.CollisionAcross collision) {
+        Map<String, Object> item = pendingItem(TYPE_COLLISION, null,
+                collision.displayA() + " ↔ " + collision.displayB(),
+                collision.displayA() + " / " + collision.displayB(),
+                "归一值相同、显示值不同，确认前两条都不入库；要带正文补写，得回导入任务里处置",
+                collision.collisionId());
+        item.put("occurrences", 1);
+        item.put("bookCount", 1);
+        item.put("books", collision.bookName());
+        item.put("taskId", collision.taskId());
+        item.put("bookId", collision.bookId());
+        return item;
+    }
+
+    private Map<String, Object> pendingItem(String type, String name, String ref, String excerpt,
+                                            String reason, String targetId) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("type", type);
+        item.put("label", PENDING_LABELS.get(type));
+        item.put("name", name);
+        item.put("ref", ref);
+        item.put("excerpt", excerpt);
+        item.put("reason", reason);
+        item.put("targetId", targetId);
+        return item;
+    }
+
+    private String excerpt(String text) {
+        if (text == null) {
+            return "";
+        }
+        String flat = text.replaceAll("\\s+", " ").strip();
+        return flat.length() <= 80 ? flat : flat.substring(0, 80) + "…";
+    }
+
+    /** 待办类型只认三个代码与三个中文标签；省略即三类合并。 */
+    private String normalizePendingType(String type) {
+        String selected = blankToNull(type);
+        if (selected == null) {
+            return null;
+        }
+        String normalized = PENDING_ALIASES.get(selected);
+        if (normalized == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "待办类型只支持 herb／formula／collision 或对应中文标签");
+        }
+        return normalized;
     }
 
     @Transactional

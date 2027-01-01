@@ -536,11 +536,19 @@ export interface VocabItemPage {
 }
 
 export function listVocabItems(
-  opts: { kind?: VocabKind | ''; status?: 'active' | 'stopped' | ''; page?: number; size?: number } = {}
+  opts: {
+    /** 「停用」是单独的类别（停用名单），不是状态 */
+    kind?: VocabKind | '停用' | ''
+    status?: 'active' | 'stopped' | ''
+    q?: string
+    page?: number
+    size?: number
+  } = {}
 ) {
   return http.get<VocabItemPage>('/admin/vocab-items', {
     kind: opts.kind || undefined,
     status: opts.status || undefined,
+    q: opts.q || undefined,
     page: opts.page ?? 1,
     size: opts.size ?? 20
   })
@@ -573,6 +581,88 @@ export function registerVocabAlias(payload: { type: VocabKind; alias: string; ca
 /** 标为噪声：写入停用，下轮不再进队列，且不会被词表种子复活 */
 export function rejectVocabItem(payload: { type: VocabKind; name: string; reason?: string }) {
   return http.post<VocabActionResult>('/admin/vocab-items/reject', payload)
+}
+
+/** 待办三类：药味未匹配／方名未确认／碰撞挂起 */
+export type VocabPendingType = 'herb' | 'formula' | 'collision'
+
+/**
+ * 一条待办。
+ *
+ * 药味与方名带的是"名字"（`name`），可直接拿去确认／登记别名／标为噪声；
+ * 碰撞带的是 `taskId`，处置要回导入任务里做（补写入库得靠导入时存下的正文）。
+ */
+export interface VocabPendingItem {
+  type: VocabPendingType
+  /** 中文标签 */
+  label: string
+  /** 可操作的名字；碰撞为 null */
+  name: string | null
+  /** 展示串（药味带出现次数，碰撞是两个显示值） */
+  ref: string
+  /** 出处示例或原文摘录 */
+  excerpt: string
+  reason: string
+  /** 去处置要用的对象标识（药味 id／方剂 id／碰撞 id） */
+  targetId: string
+  /** 出现次数（药味＝被引用次数，方名＝出现在几本书，碰撞＝1） */
+  occurrences: number
+  bookCount: number
+  /** 涉及书目（方名与碰撞有值） */
+  books: string | null
+  /** 碰撞挂着的那次导入任务；其它两类为 null */
+  taskId: string | null
+  bookId: string | null
+}
+
+export interface VocabPendingPage {
+  list: VocabPendingItem[]
+  total: number
+  page: number
+  size: number
+  /** 三类各自多少条，页签角标用 */
+  counts: Record<VocabPendingType, number>
+}
+
+/** 跨全库的待办（现查，不落队列：词表一确认，下次查询就少一条） */
+export function listVocabPending(
+  opts: { type?: VocabPendingType | ''; page?: number; size?: number } = {}
+) {
+  return http.get<VocabPendingPage>('/admin/vocab-pending', {
+    type: opts.type || undefined,
+    page: opts.page ?? 1,
+    size: opts.size ?? 20
+  })
+}
+
+export interface VocabRevisionRow {
+  revision: number
+  /** 确认新实体／登记别名／标为噪声／种子合并 */
+  action: string
+  /** 形如 `herb:黄芪` */
+  target: string | null
+  actorId: string | null
+  actorAccount: string | null
+  detail: Record<string, unknown> | null
+  createdAt: string
+}
+
+export interface VocabRevisionPage {
+  list: VocabRevisionRow[]
+  total: number
+  page: number
+  size: number
+  /** 当前修订号 */
+  vocabRevision: number
+}
+
+/** 变更流水：谁、何时、动了哪条、修订号涨到几（只增不改，按修订号倒序） */
+export function listVocabRevisions(opts: { action?: string; page?: number; size?: number } = {}) {
+  return http.get<VocabRevisionPage>('/admin/vocab-revisions', {
+    action: opts.action || undefined,
+    page: opts.page ?? 1,
+    size: opts.size ?? 20
+  })
 }
 
 /* ────────────────────────── 3.4 单元修正 ────────────────────────── */
