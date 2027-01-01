@@ -56,9 +56,9 @@ FR-409,api,POST /api/app/exercises/{id}/answer;GET /api/app/reviews/due?limit=,�
 FR-410,api,GET /api/app/reviews/summary,当日待复习数
 FR-411,deferred,,延后项
 FR-412,api,GET /api/app/wrong-answers?page=;GET /api/app/units/{id},错题与练习可跳原文并返回；返回态在前端
-FR-501,api,POST /api/app/ask,未配密钥时 status 为降级态且不请求外部模型
-FR-502,api,POST /api/app/ask,三条件拒答
-FR-503,api,POST /api/app/ask;GET /api/admin/gaps?status=&overdue=,拒答提示 + 自动写缺口
+FR-501,api,POST /api/app/ask,生成开关默认开启（D-106）；缺密钥时 status 为降级态且不请求外部模型
+FR-502,api,POST /api/app/ask,有原文走 B 通道、无原文走 C2 通用知识通道；只有模型不可用或命中红线才拒答（D-106）
+FR-503,api,POST /api/app/ask;GET /api/admin/gaps?status=&overdue=,拒答提示 + 自动写缺口；C2 通用知识作答同样写缺口（D-106）
 FR-504,rule,POST /api/app/ask,缺出处不得输出，响应组装校验
 FR-505,deferred,,延后项
 FR-506,rule,POST /api/app/ask,输出过滤与提示词约束
