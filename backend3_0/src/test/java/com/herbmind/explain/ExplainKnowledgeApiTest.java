@@ -177,7 +177,7 @@ class ExplainKnowledgeApiTest {
     @DisplayName("B 通道回答带 grounded 通道标识与标注")
     void marksGroundedAnswer() throws Exception {
         seed("桂枝汤由桂枝、芍药组成。", "桂枝汤");
-        FakeExplanationModel.next = "桂枝汤由桂枝、芍药组成。";
+        FakeExplanationModel.next = "组成：「桂枝汤由桂枝、芍药组成。」";
 
         JsonNode data = json(postJson("/api/app/ask", askBody("桂枝汤"))).path("data");
 

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -55,9 +56,18 @@ public class ExplainService {
     static final String NOTICE_R7 = "该条内容整理中";
     static final String NOTICE_R3 = "仅提供原文与出处";
     static final String NOTICE_R5 = "本次未提供解释";
-    static final String NOTICE_C2 = "本书未收录该问题的原文，以下内容由模型依据通用知识生成，已记录内容缺口";
-    static final String NOTICE_C2_FALLBACK = "模型归纳未通过原文核验，以下内容由模型依据通用知识生成，已记录内容缺口";
+    static final String NOTICE_C2 = "本书未收录该问题的原文，以下内容由模型依据通用知识生成";
+    static final String NOTICE_C2_FALLBACK = "模型归纳未通过原文核验，以下内容由模型依据通用知识生成";
     static final String NOTICE_SAFETY = "该问题涉及剂量、用法或诊断结论，本系统只引用原文、不作建议；请以原文或教材为准";
+
+    /**
+     * 引用标记（v0.57）：模型须标出逐字引用，校验只认引用内的文字。
+     * <p>引号按模型常见写法放宽到「」『』“”"" 五种——只认「」时真实模型几乎全军覆没。
+     */
+    private static final Pattern QUOTED = Pattern.compile("[「『“\"]([^」』”\"\\n]{2,})[」』”\"]");
+    private static final int MIN_QUOTE_LENGTH = 2;
+    private static final String COMPARE_IGNORED =
+            "[\\s\\p{Punct}，。！？；：、“”‘’「」『』（）《》〈〉…—·]";
 
     /** 输出红线（FR-506、BR-05、BR-06）：生成内容出现这些表述即判不合格，不输出。 */
     private static final Pattern RED_LINE = Pattern.compile(
@@ -378,9 +388,15 @@ public class ExplainService {
     }
 
     /**
-     * 逐句校验（表 5-1 的"生成内容可逐句对应"）。
-     * <p>首版判定口径：每句必须是某条依据 {@code display_text} 的子串，且不得触碰输出红线。
-     * 任一句不满足即整段不输出（R4），不做"删掉不合格句、留下其余"的半成品。
+     * 逐句校验（表 5-1 的"生成内容可逐句对应"，v0.57 改引用式口径）。
+     * <p>两种写法任一成立即通过：
+     * <ol>
+     *   <li>句中带引用标记（「」『』“”""），引用内容去标点后必须是某条依据的子串；</li>
+     *   <li>句中不带引用标记时，整句去标点后必须是某条依据的子串（旧口径，兼容模型直接抄原句）。</li>
+     * </ol>
+     * 两种都不成立即整段不输出（R4），不做"删掉不合格句、留下其余"的半成品。
+     * <p>为什么不再要求整句是原文子串：真实模型一定会改写，整句子串校验等于永远不过，
+     * B 通道形同废置（2027-01-01 联调结论）。改为"可核验的部分必须逐字"。
      */
     private List<Map<String, Object>> buildSegments(
             String generated, List<ExplainRepository.EvidenceUnit> evidence) {
@@ -393,31 +409,67 @@ public class ExplainService {
             if (RED_LINE.matcher(sentence).find()) {
                 return null;
             }
-            ExplainRepository.EvidenceUnit matched = evidence.stream()
-                    .filter(unit -> unit.displayText().contains(sentence))
-                    .findFirst().orElse(null);
-            if (matched == null) {
-                return null;
+            Matcher matcher = QUOTED.matcher(sentence);
+            List<ExplainRepository.EvidenceUnit> matched = new ArrayList<>();
+            int quotes = 0;
+            while (matcher.find()) {
+                String quote = normalizeForMatch(matcher.group(1));
+                if (quote.length() < MIN_QUOTE_LENGTH) {
+                    continue;
+                }
+                ExplainRepository.EvidenceUnit hit = evidence.stream()
+                        .filter(unit -> normalizeForMatch(unit.displayText()).contains(quote))
+                        .findFirst().orElse(null);
+                if (hit == null) {
+                    return null;
+                }
+                quotes++;
+                if (!matched.contains(hit)) {
+                    matched.add(hit);
+                }
+            }
+            if (quotes == 0) {
+                // 模型没写引用标记时退回严格口径：整句（去标点）必须是某条依据的子串
+                String sentenceKey = normalizeForMatch(sentence);
+                ExplainRepository.EvidenceUnit verbatim = evidence.stream()
+                        .filter(unit -> normalizeForMatch(unit.displayText()).contains(sentenceKey))
+                        .findFirst().orElse(null);
+                if (verbatim == null) {
+                    return null;
+                }
+                matched.add(verbatim);
             }
             Map<String, Object> segment = new LinkedHashMap<>();
             segment.put("text", sentence);
-            segment.put("citations", List.of(citation(matched)));
+            segment.put("citations", matched.stream().map(this::citation).toList());
             segments.add(segment);
         }
         return segments;
     }
 
+    /** 比对前去掉空白与中英标点：模型常把顿号、句号改动一两处，不该据此判为编造。 */
+    private static String normalizeForMatch(String text) {
+        return text == null ? "" : text.replaceAll(COMPARE_IGNORED, "");
+    }
+
+    /** 按句切分；「」内的标点（原文自带的句号、分号）不切，避免把一处引用劈成两半。 */
     private List<String> splitSentences(String text) {
         List<String> sentences = new ArrayList<>();
         StringBuilder current = new StringBuilder();
+        boolean inQuote = false;
         for (int i = 0; i < text.length(); i++) {
             char ch = text.charAt(i);
-            if (ch == '\n' || ch == '\r') {
+            if (ch == '「') {
+                inQuote = true;
+            } else if (ch == '」') {
+                inQuote = false;
+            }
+            if (!inQuote && (ch == '\n' || ch == '\r')) {
                 flush(sentences, current);
                 continue;
             }
             current.append(ch);
-            if (ch == '。' || ch == '！' || ch == '？' || ch == '；') {
+            if (!inQuote && (ch == '。' || ch == '！' || ch == '？' || ch == '；')) {
                 flush(sentences, current);
             }
         }

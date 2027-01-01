@@ -101,10 +101,10 @@ class ExplainGenerationApiTest {
     }
 
     @Test
-    @DisplayName("R6：解释逐句可对应时输出回答，每句挂引用与出处")
+    @DisplayName("R6：引用逐字落在原文里时输出回答，每句挂引用与出处")
     void answersWhenEverySentenceIsTraceable() throws Exception {
         Fixture fixture = seed("桂枝汤由桂枝、芍药组成。");
-        FakeExplanationModel.next = "桂枝汤由桂枝、芍药组成。";
+        FakeExplanationModel.next = "原文记载：「桂枝汤由桂枝、芍药组成。」";
 
         JsonNode data = json(postJson("/api/app/ask", askBody("桂枝汤", null))).path("data");
 
@@ -112,14 +112,28 @@ class ExplainGenerationApiTest {
         assertThat(data.path("notice").isNull()).isTrue();
         assertThat(data.path("gapId").isNull()).isTrue();
         JsonNode segment = data.path("answer").path("segments").get(0);
-        assertThat(segment.path("text").asText()).isEqualTo("桂枝汤由桂枝、芍药组成。");
+        assertThat(segment.path("text").asText()).isEqualTo("原文记载：「桂枝汤由桂枝、芍药组成。」");
         JsonNode citation = segment.path("citations").get(0);
         assertThat(citation.path("unitId").asText()).isEqualTo(fixture.unitId());
         assertThat(citation.path("bookTitle").asText()).isEqualTo("伤寒论底本");
         assertThat(citation.path("chapterTitle").asText()).isEqualTo("第三章 桂枝汤类方");
         assertThat(citation.path("clauseNo").asText()).isEqualTo("12");
         assertThat(data.path("sources")).hasSize(1);
+        assertThat(data.path("generation").path("channel").asText()).isEqualTo("grounded");
         assertThat(FakeExplanationModel.CALLS.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("引用与原文不一致：按 R4 拒答，不把改写当引用")
+    void refusesWhenQuoteIsNotVerbatim() throws Exception {
+        seed("桂枝汤由桂枝、芍药组成。");
+        FakeExplanationModel.next = "原文记载：「桂枝汤由麻黄、甘草组成。」";
+
+        JsonNode data = json(postJson("/api/app/ask", askBody("桂枝汤", null))).path("data");
+
+        assertThat(data.path("status").asText()).isEqualTo("refused");
+        assertThat(data.path("notice").asText()).contains("现有原文不足以回答");
+        gapIds.add(data.path("gapId").asText());
     }
 
     @Test
