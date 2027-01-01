@@ -201,6 +201,86 @@ export interface AdminBook {
   createdAt: string
 }
 
+/* ────────────────────────── 3.6 题目管理（FR-825） ────────────────────────── */
+
+export type QuestionType = '选择题' | '组成匹配' | '类方比较'
+export type QuestionStatus = '有效' | '已下架'
+
+export interface AdminQuestion {
+  questionId: string
+  type: QuestionType
+  stem: string
+  options: { id: string; text: string }[]
+  answerKey: string
+  bookId: string | null
+  bookName: string | null
+  status: QuestionStatus
+  attemptCount: number
+  /** 无依据单元且无作答才可改题 */
+  editable: boolean
+  origin: '生成' | '题库'
+  createdAt: string
+}
+
+export interface QuestionPayload {
+  type?: QuestionType
+  bookId?: string
+  stem: string
+  options: { id: string; text: string }[]
+  answerKey: string
+}
+
+/** 3.6.1 题目列表：书目按 book_id，生成题回退到依据单元所属书；`q` 搜题干 */
+export function listQuestions(params: {
+  bookId?: string
+  type?: QuestionType | ''
+  q?: string
+  status?: QuestionStatus | ''
+  page?: number
+  size?: number
+}) {
+  return http.get<Page<AdminQuestion>>('/admin/questions', {
+    bookId: params.bookId || undefined,
+    type: params.type || undefined,
+    q: params.q || undefined,
+    status: params.status || undefined,
+    page: params.page ?? 1,
+    size: params.size ?? 20
+  })
+}
+
+/** 3.6.2 新增单题：挂所选书目，不建依据单元 */
+export function createQuestion(payload: QuestionPayload) {
+  return http.post<{ questionId: string }>('/admin/questions', payload)
+}
+
+/** 3.6.3 改题：仅"题库题且无作答"，改后重算指纹 */
+export function updateQuestion(questionId: string, payload: QuestionPayload) {
+  return http.patch<{ questionId: string; fingerprint: string }>(
+    `/admin/questions/${questionId}`,
+    payload
+  )
+}
+
+export function invalidateQuestion(questionId: string) {
+  return http.post<{ questionId: string; status: QuestionStatus }>(
+    `/admin/questions/${questionId}/invalidate`
+  )
+}
+
+export function restoreQuestion(questionId: string) {
+  return http.post<{ questionId: string; status: QuestionStatus }>(
+    `/admin/questions/${questionId}/restore`
+  )
+}
+
+/** 3.6.4 删除：无作答物理删；有作答自动降为下架并回传原因 */
+export function deleteQuestion(questionId: string) {
+  return http.del<{ questionId: string; action: '已删除' | '已下架'; reason: string | null }>(
+    `/admin/questions/${questionId}`
+  )
+}
+
 export function listBooks(status?: BookStatus | '') {
   return http.get<AdminBook[]>('/admin/books', { status })
 }

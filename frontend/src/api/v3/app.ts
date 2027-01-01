@@ -232,6 +232,9 @@ export interface Question {
   type: string
   stem: string
   options: Array<{ id: string; text: string }>
+  /** 题库＝导入/后台新增的题；生成＝练习时按规则装配（D-108） */
+  origin?: '题库' | '生成'
+  bookName?: string | null
 }
 export interface ExerciseResult {
   type: string
@@ -248,6 +251,8 @@ export interface AnswerResult {
   correctOptionId: string
   correctText: string
   evidence: Array<{ unitId: string; displayText: string; source: Source }>
+  /** 导入题没有依据单元，改由书目回显（FR-824） */
+  bookName?: string | null
   review: { intervalIndex: number; intervalDays: number; dueAt: string } | null
 }
 export const answerExercise = (id: string, optionId: string) =>
@@ -261,6 +266,8 @@ export interface ReviewItem {
   intervalDays: number
   dueAt: string
   source: Source | null
+  /** 复习对象是导入题时回显书目（FR-824） */
+  bookName?: string | null
   question: Question | null
 }
 export const reviewsDue = (limit = 20) =>
@@ -275,6 +282,8 @@ export interface WrongAnswer {
   lastWrongAt: string
   unitId?: string | null
   displayText?: string | null
+  /** 导入题无依据单元，改由书目回显（FR-824） */
+  bookName?: string | null
   source?: Source | null
 }
 export const wrongAnswers = (page = 1) => request<Page<WrongAnswer>>(`/api/app/wrong-answers?page=${page}`)

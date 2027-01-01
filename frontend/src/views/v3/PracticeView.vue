@@ -40,6 +40,7 @@
     <article v-for="(q, i) in questions" :key="q.questionId" class="card q">
       <div class="qhead">
         <span class="tag">{{ q.type }}</span>
+        <span v-if="q.origin === '题库'" class="tag" style="margin-left:6px">题库题</span>
         <span class="muted small">第 {{ i + 1 }} 题</span>
       </div>
       <p class="stem">{{ q.stem }}</p>
@@ -60,6 +61,11 @@
           {{ e.displayText }}
           <footer class="muted">{{ e.source.bookTitle }} · {{ e.source.chapterTitle }}</footer>
         </blockquote>
+        <p v-if="!result[q.questionId].evidence.length" class="small muted">
+          {{ result[q.questionId].bookName
+            ? `出自《${result[q.questionId].bookName}》（该题来自题库，没有可回看的原文依据）`
+            : '该题没有可回看的原文依据' }}
+        </p>
       </div>
     </article>
   </div>

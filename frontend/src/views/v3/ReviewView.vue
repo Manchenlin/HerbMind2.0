@@ -24,6 +24,7 @@
         <span class="muted small">到期 {{ it.dueAt?.slice(0, 10) }}</span>
       </div>
       <template v-if="it.question">
+        <p v-if="it.bookName" class="small muted">出自《{{ it.bookName }}》</p>
         <p class="stem">{{ it.question.stem }}</p>
         <div class="opts">
           <button v-for="o in it.question.options" :key="o.id" class="opt" :class="{ on: picks[it.reviewItemId] === o.id }" @click="picks[it.reviewItemId] = o.id">{{ o.id }}. {{ o.text }}</button>
@@ -34,7 +35,7 @@
         </p>
       </template>
       <template v-else>
-        <p class="muted small">该条目没有可作答的题目。</p>
+        <p class="muted small">{{ it.objectType === 'question' ? '该题已下架或删除，无需再复习。' : '该条目没有可作答的题目。' }}</p>
         <RouterLink v-if="it.source" class="btn ghost sm" :to="`/v3/unit/${it.objectId}`">查看原文</RouterLink>
       </template>
     </article>

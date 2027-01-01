@@ -106,6 +106,7 @@ import Applications from './views/Applications.vue'
 import Books from './views/Books.vue'
 import ImportCreate from './views/ImportCreate.vue'
 import QuestionImport from './views/QuestionImport.vue'
+import Questions from './views/Questions.vue'
 import TaskLookup from './views/TaskLookup.vue'
 import TaskDetail from './views/TaskDetail.vue'
 import Gaps from './views/Gaps.vue'
@@ -275,6 +276,11 @@ const NAV = [
         path: '/vocab',
         label: '词表运营',
         icon: 'M5 4.4h9.6a2 2 0 0 1 2 2v13.2H7a2 2 0 0 1-2-2V4.4Z|M8.4 8.6h5|M8.4 12.2h5|M8.4 15.8h3'
+      },
+      {
+        path: '/questions-admin',
+        label: '题目管理',
+        icon: 'M5.4 5.6h8.2l5 5v7.8H5.4z|M13.4 5.6v5h5|M8.4 14.4h7'
       }
     ]
   },
@@ -297,6 +303,7 @@ const TITLES: Record<string, string> = {
   '/import': '导入任务',
   '/task': '任务详情',
   '/questions': '题目导入',
+  '/questions-admin': '题目管理',
   '/gaps': '内容缺口',
   '/conflicts': '冲突处置',
   '/vocab': '词表运营',
@@ -322,6 +329,7 @@ const VIEWS: Record<string, unknown> = {
   '/import': ImportCreate,
   '/task': TaskLookup,
   '/questions': QuestionImport,
+  '/questions-admin': Questions,
   '/gaps': Gaps,
   '/conflicts': Conflicts,
   '/vocab': Vocab,

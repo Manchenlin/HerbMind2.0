@@ -23,6 +23,7 @@
         依据：{{ w.displayText.slice(0, 60) }}…
         <RouterLink v-if="w.unitId" :to="`/v3/unit/${w.unitId}`">查看单元</RouterLink>
       </p>
+      <p v-else-if="w.bookName" class="small muted">出自《{{ w.bookName }}》（题库题，无原文依据）</p>
     </article>
 
     <div class="pager">
