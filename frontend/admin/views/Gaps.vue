@@ -96,6 +96,7 @@
       <div>
         缺口来自学习端「提问」被拒答时会话：问题 → 缺口 → 治理，形成闭环。
         处理时只能是 <code>已补</code> 或 <code>不可补</code>，且必须写处理结果（<code>result</code> 必填）。
+        <b>注意：标「已补」不会改动任何内容</b>——补内容要先改底本再重导，系统只记录结论、不做校验。
       </div>
     </div>
   </section>
@@ -116,6 +117,31 @@
         <option value="不可补">不可补 —— 说明为什么不补</option>
       </select>
     </div>
+
+    <div v-if="nextStatus === '已补'" class="note">
+      <span class="i">i</span>
+      <div>
+        <p style="margin: 0 0 6px">
+          系统<b>不替你把内容补进去</b>，它只记录"这条已经补上了"这个结论。真正补的动作在系统外，顺序是：
+        </p>
+        <p style="margin: 0 0 4px">① 把缺的内容补进这本书的底本文件（md／docx）；</p>
+        <p style="margin: 0 0 4px">② 重新导入并入队（章节与正文会按新底本重建）；</p>
+        <p style="margin: 0 0 6px">③ 回来标「已补」，并在下面写清<b>补在哪一章、哪一段</b>，方便事后核对。</p>
+        <p style="margin: 0">
+          系统不会自动校验到底补上没有——这一步靠人工把关。没补却标了「已补」，
+          这条缺口就再也不会出现在待处理里。
+        </p>
+      </div>
+    </div>
+
+    <div v-else class="note">
+      <span class="i">i</span>
+      <div>
+        不可补＝这本书里本来就没有、或不该有这条内容（例如超出底本范围、属现代药理研究）。
+        请写清判断依据，之后同名问题再被拒答时会重新入队，但这条不会。
+      </div>
+    </div>
+
     <div class="field">
       <label for="hr">处理结果说明 <span style="color: var(--err)">*</span></label>
       <textarea
@@ -124,7 +150,11 @@
         class="textarea"
         rows="3"
         maxlength="300"
-        :placeholder="nextStatus === '已补' ? '如：补入第二篇第 3 段' : '如：非本课程范围，属现代药理内容'"
+        :placeholder="
+          nextStatus === '已补'
+            ? '如：已补入「第四节 湿温病证治」第 3 段并重导'
+            : '如：非本课程范围，属现代药理内容'
+        "
       ></textarea>
       <div class="hint">{{ result.length }} / 300</div>
     </div>
