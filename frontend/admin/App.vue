@@ -105,6 +105,7 @@ import Dashboard from './views/Dashboard.vue'
 import Applications from './views/Applications.vue'
 import Books from './views/Books.vue'
 import ImportCreate from './views/ImportCreate.vue'
+import QuestionImport from './views/QuestionImport.vue'
 import TaskLookup from './views/TaskLookup.vue'
 import TaskDetail from './views/TaskDetail.vue'
 import Gaps from './views/Gaps.vue'
@@ -253,6 +254,11 @@ const NAV = [
         path: '/task',
         label: '任务详情',
         icon: 'M8.6 6.5H19.5|M8.6 12H19.5|M8.6 17.5H19.5|M4.7 6.5h.01|M4.7 12h.01|M4.7 17.5h.01'
+      },
+      {
+        path: '/questions',
+        label: '题目导入',
+        icon: 'M12 4.5v9|m8.4 9.9 3.6 3.6 3.6-3.6|M4.5 20.5h15'
       }
     ]
   },
@@ -290,6 +296,7 @@ const TITLES: Record<string, string> = {
   '/books': '书目列表',
   '/import': '导入任务',
   '/task': '任务详情',
+  '/questions': '题目导入',
   '/gaps': '内容缺口',
   '/conflicts': '冲突处置',
   '/vocab': '词表运营',
@@ -314,6 +321,7 @@ const VIEWS: Record<string, unknown> = {
   '/books': Books,
   '/import': ImportCreate,
   '/task': TaskLookup,
+  '/questions': QuestionImport,
   '/gaps': Gaps,
   '/conflicts': Conflicts,
   '/vocab': Vocab,

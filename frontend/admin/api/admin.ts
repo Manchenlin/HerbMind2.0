@@ -355,8 +355,37 @@ export function createImportTask(
   })
 }
 
-/** 3.3.2 任务列表（v0.49）：按创建时间倒序，`status`／`bookId` 可空不筛 */
-export function listImportTasks(
+/** 题目导入结果：好题入库、重复跳过、坏题逐条给原因、缺题型显式回报（FR-824）。 */
+export interface QuestionImportResult {
+  bookId: string
+  bookTitle: string
+  requestedTypes: string[]
+  byType: Record<string, number>
+  success: number
+  skipped: number
+  failed: { type: string; index: number; reason: string }[]
+  missingTypes: { type: string; reason: string }[]
+}
+
+/**
+ * 3.3.6 题目导入（multipart：file + bookId + types）
+ *
+ * 同步执行、直接入库：不产生导入任务、不写正文单元；题目挂在所选书目上，
+ * 判分与复习走题目级对象。坏题跳过不整份回滚，结果里逐条给原因。
+ */
+export function importQuestions(bookId: string, types: string[], file: File) {
+  const form = new FormData()
+  form.append('bookId', bookId)
+  types.forEach((type) => form.append('types', type))
+  form.append('file', file)
+  return request<QuestionImportResult>('/admin/questions/import', {
+    method: 'POST',
+    body: form,
+    timeoutMs: 120_000
+  })
+}
+
+/** 3.3.2 任务列表（v0.49）：按创建时间倒序，`status`／`bookId` 可空不筛 */export function listImportTasks(
   query: { status?: TaskStatus | ''; bookId?: string; page?: number; size?: number } = {}
 ) {
   return http.get<Page<ImportTaskRow>>('/admin/import-tasks', {
