@@ -520,6 +520,8 @@ export interface VocabItem {
   normName: string
   /** 非空表示这是一条别名，指向该规范实体 */
   canonicalId: string | null
+  /** 别名指向的规范名（显示的用这个，别拿 id 猜） */
+  canonicalDisplay: string | null
   inVocab: boolean
   status: 'active' | 'stopped'
   /** 种子／在线确认／批量 */

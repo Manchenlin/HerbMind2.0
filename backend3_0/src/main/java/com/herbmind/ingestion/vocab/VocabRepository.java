@@ -86,33 +86,52 @@ public class VocabRepository {
     public long count(String kind, String status, String keyword) {
         List<Object> args = new java.util.ArrayList<>();
         String where = where(kind, status, keyword, args);
-        Long n = jdbc.queryForObject("SELECT count(*) FROM vocab_item" + where, Long.class, args.toArray());
+        Long n = jdbc.queryForObject("SELECT count(*) FROM vocab_item v" + where, Long.class, args.toArray());
         return n == null ? 0 : n;
     }
 
-    public List<Item> page(String kind, String status, String keyword, int limit, int offset) {
+    /** 列表行（含别名指向的规范名）：别名那一列要显示名字，不能让前端拿 id 去猜。 */
+    public record ItemView(String id, String kind, String display, String normName, String canonicalId,
+                           String canonicalDisplay, boolean inVocab, String status, String source,
+                           int revision) {
+    }
+
+    public List<ItemView> page(String kind, String status, String keyword, int limit, int offset) {
         List<Object> args = new java.util.ArrayList<>();
         String where = where(kind, status, keyword, args);
         args.add(limit);
         args.add(offset);
-        return jdbc.query("SELECT " + COLUMNS + " FROM vocab_item" + where
-                        + " ORDER BY kind, norm_name LIMIT ? OFFSET ?",
-                VocabRepository::map, args.toArray());
+        return jdbc.query("SELECT v.id, v.kind, v.display, v.norm_name, v.canonical_id,"
+                        + " c.display AS canonical_display, v.in_vocab, v.status, v.source, v.revision"
+                        + " FROM vocab_item v LEFT JOIN vocab_item c ON c.id = v.canonical_id" + where
+                        + " ORDER BY v.kind, v.norm_name LIMIT ? OFFSET ?",
+                (rs, i) -> new ItemView(
+                        rs.getString("id"),
+                        rs.getString("kind"),
+                        rs.getString("display"),
+                        rs.getString("norm_name"),
+                        rs.getString("canonical_id"),
+                        rs.getString("canonical_display"),
+                        rs.getBoolean("in_vocab"),
+                        rs.getString("status"),
+                        rs.getString("source"),
+                        rs.getInt("revision")),
+                args.toArray());
     }
 
     /** 搜名同时比显示值与归一值：管理员输入繁体也能搜到（归一值已收敛为简体），输入简体也能命中繁体原字。 */
     private String where(String kind, String status, String keyword, List<Object> args) {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1");
         if (kind != null) {
-            where.append(" AND kind = ?");
+            where.append(" AND v.kind = ?");
             args.add(kind);
         }
         if (status != null) {
-            where.append(" AND status = ?");
+            where.append(" AND v.status = ?");
             args.add(status);
         }
         if (keyword != null) {
-            where.append(" AND (position(? in display) > 0 OR position(? in norm_name) > 0)");
+            where.append(" AND (position(? in v.display) > 0 OR position(? in v.norm_name) > 0)");
             args.add(keyword);
             args.add(keyword);
         }

@@ -84,7 +84,7 @@ public class VocabOpsService {
             return PageResult.empty(page, size);
         }
         List<Map<String, Object>> list = new ArrayList<>();
-        for (VocabRepository.Item item : repo.page(selectedKind, selectedStatus, selectedKeyword,
+        for (VocabRepository.ItemView item : repo.page(selectedKind, selectedStatus, selectedKeyword,
                 size, (page - 1) * size)) {
             list.add(view(item));
         }
@@ -208,7 +208,8 @@ public class VocabOpsService {
         String dosage = herb.exampleDosage() == null ? "" : "（" + herb.exampleDosage() + "）";
         Map<String, Object> item = pendingItem(TYPE_HERB, herb.name(), herb.name() + " ×" + herb.occurrences(),
                 herb.exampleFormula() + dosage,
-                "药名不在词表：组成已入库但不参与判分，确认后下一轮即可判分", herb.herbId());
+                "导入时按「药名＋剂量」认出来的，词表里没有这味药；确认后立即参与判分，登记别名只对之后的导入生效",
+                herb.herbId());
         item.put("occurrences", herb.occurrences());
         item.put("bookCount", herb.bookCount());
         item.put("books", null);
@@ -220,7 +221,7 @@ public class VocabOpsService {
     private Map<String, Object> formulaView(ReviewRepository.FormulaAcross formula) {
         String context = reviewRepo.firstMentionText(formula.formulaId()).orElse(formula.name());
         Map<String, Object> item = pendingItem(TYPE_FORMULA, formula.name(), formula.name(),
-                excerpt(context), "方名不在受控词表，未计入匹配率；确认或登记别名后重导才生效",
+                excerpt(context), "书中认出的方名，词表里没有（或登记为否）；确认后立即计入匹配率与题池，登记别名只对之后的导入生效",
                 formula.formulaId());
         item.put("occurrences", formula.bookCount());
         item.put("bookCount", formula.bookCount());
@@ -424,13 +425,15 @@ public class VocabOpsService {
         return data;
     }
 
-    private Map<String, Object> view(VocabRepository.Item item) {
+    private Map<String, Object> view(VocabRepository.ItemView item) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("itemId", item.id());
         data.put("kind", item.kind());
         data.put("display", item.display());
         data.put("normName", item.normName());
         data.put("canonicalId", item.canonicalId());
+        // 别名那行要知道自己指向谁；只给 id 的话前端翻页就查不到名字
+        data.put("canonicalDisplay", item.canonicalDisplay());
         data.put("inVocab", item.inVocab());
         data.put("status", item.status());
         data.put("source", item.source());

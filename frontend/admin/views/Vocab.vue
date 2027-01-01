@@ -56,7 +56,6 @@
                 <th>名字</th>
                 <th>出处 / 原文</th>
                 <th>涉及</th>
-                <th>为什么在这</th>
                 <th style="width: 1%" class="nowrap">操作</th>
               </tr>
             </thead>
@@ -69,17 +68,14 @@
                 </td>
                 <td style="max-width: 220px">
                   <div class="cell-main">{{ p.name || p.ref }}</div>
-                  <div v-if="p.name" class="cell-sub">{{ p.ref }}</div>
                 </td>
                 <td style="max-width: 320px">
                   <div class="small">{{ p.excerpt || '—' }}</div>
                 </td>
-                <td class="small nowrap">
-                  <template v-if="p.books">{{ p.books }}</template>
-                  <template v-else-if="p.bookCount > 1">{{ p.bookCount }} 本书</template>
-                  <span v-else class="muted">—</span>
+                <td class="small" style="max-width: 220px">
+                  <div>{{ scopeOf(p) }}</div>
+                  <div v-if="p.books && p.type === 'formula'" class="cell-sub">{{ p.books }}</div>
                 </td>
-                <td style="max-width: 260px" class="small muted">{{ p.reason }}</td>
                 <td class="nowrap">
                   <div class="btn-group">
                     <template v-if="p.type === 'collision'">
@@ -94,13 +90,6 @@
                         @click="openConfirm(p.name || '', kindOf(p.type))"
                       >
                         确认为{{ p.type === 'herb' ? '药味' : '方剂' }}
-                      </button>
-                      <button
-                        class="btn sm ghost"
-                        type="button"
-                        @click="openAlias(p.name || '', kindOf(p.type))"
-                      >
-                        登记别名
                       </button>
                       <button
                         class="btn sm danger"
@@ -129,8 +118,25 @@
       <div class="note mt">
         <span class="i">i</span>
         <div>
-          这些条目<b>不是队列</b>，是每次现查出来的：词表里一确认，下次刷新就少一条，不必重导。
-          碰撞不在这里处置——补写入库要靠导入时存下的整段正文，得回对应任务里做。
+          <p style="margin: 0 0 6px">
+            <b>这些条目不是队列，是每次打开现查出来的</b>：词表一改，下次刷新就少一条，不必重导。
+          </p>
+          <p style="margin: 0 0 4px">
+            <b>药味未匹配</b>：导入时把组成行拆成「药名＋剂量」，这个词在词表里既没有、也没被标为噪声，
+            于是建了药味行却没进词表——组成照常入库，只是不参与判分。
+          </p>
+          <p style="margin: 0 0 4px">
+            <b>方名未确认</b>：正文里认出的方名，归一值在词表里查无此项（或登记为「否」），
+            因此没计入匹配率、也不进题池。
+          </p>
+          <p style="margin: 0 0 4px">
+            <b>碰撞挂起</b>：同一次导入里两段正文归一值相同、显示值不同（繁简／异体／同形），确认前两条都不入库。
+            碰撞不在这里处置——补写入库要靠导入时存下的整段正文，得回对应任务里做。
+          </p>
+          <p style="margin: 0">
+            <b>确认</b>后立即生效（判分与匹配率都按新词表算）；<b>登记别名</b>只对之后的导入生效，
+            不会回改已入库的行，所以入口放在「词表本体」——对已入表的规范名加异写才对得上。
+          </p>
         </div>
       </div>
     </template>
@@ -199,7 +205,7 @@
                 </td>
                 <td class="mono small">{{ it.normName }}</td>
                 <td class="small">
-                  <span v-if="it.canonicalId" class="mono">{{ canonicalName(it.canonicalId) }}</span>
+                  <span v-if="it.canonicalId">{{ it.canonicalDisplay || shortId(it.canonicalId) }}</span>
                   <span v-else class="muted">规范名</span>
                 </td>
                 <td>
@@ -253,8 +259,13 @@
       <div class="note mt">
         <span class="i">i</span>
         <div>
-          确认与别名<b>立即生效</b>：词表一改，导入与判分读的就是新词表，不必重启。
-          已被标为噪声的名字不会被种子文件复活，也不会再进待办。
+          <p style="margin: 0 0 6px">
+            确认与别名<b>立即生效</b>：词表一改，导入判定与判分读的就是新词表，不必重启。
+          </p>
+          <p style="margin: 0">
+            已被标为噪声的名字不会被种子文件复活，也不会再进待处理清单；
+            <b>解除停用</b>目前没有接口，已停用的行只能看、不能改（要恢复得先补端点）。
+          </p>
         </div>
       </div>
     </template>
@@ -495,9 +506,16 @@ const todoTotal = computed(
   () => pending.counts.herb + pending.counts.formula + pending.counts.collision
 )
 
-/** 待办里的类型直接对应词表类别（碰撞不经这里，不会传进来） */
+/** 待处理里的类型直接对应词表类别（碰撞不经这里，不会传进来） */
 function kindOf(type: VocabPendingType): VocabKind {
   return type === 'formula' ? 'formula' : 'herb'
+}
+
+/** 「涉及」列的合并口径：药味看被引用处数，方名与碰撞看书目。 */
+function scopeOf(p: VocabPendingItem): string {
+  if (p.type === 'herb') return `${p.occurrences} 处组成 · ${p.bookCount} 本书`
+  if (p.type === 'formula') return `${p.bookCount} 本书`
+  return p.books || '—'
 }
 
 async function loadPending(p = 1) {
@@ -543,12 +561,6 @@ const itemsLoading = ref(false)
 const itemsError = ref('')
 const itemsTraceId = ref('')
 const items = reactive({ list: [] as VocabItem[], total: 0, page: 1, size: 20 })
-
-/** 别名那一列只显示规范名的名字：当前页里找不到就退回 id 前 8 位。 */
-function canonicalName(id: string): string {
-  const hit = items.list.find((x) => x.itemId === id)
-  return hit ? hit.display : shortId(id)
-}
 
 async function loadItems(p = 1) {
   itemsLoading.value = true
@@ -643,11 +655,6 @@ function resetForm(kind: 'confirm' | 'alias' | 'reject', type: VocabKind) {
 function openConfirm(name: string, type: VocabKind) {
   resetForm('confirm', type)
   form.name = name
-}
-
-function openAlias(name: string, type: VocabKind) {
-  resetForm('alias', type)
-  form.alias = name
 }
 
 /** 从词表本体某一行点「加别名」：别名留空（要输异写），指向该行的规范名。 */
