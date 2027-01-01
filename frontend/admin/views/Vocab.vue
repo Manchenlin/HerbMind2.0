@@ -55,7 +55,6 @@
                 <th>类型</th>
                 <th>名字</th>
                 <th>出处 / 原文</th>
-                <th>涉及</th>
                 <th style="width: 1%" class="nowrap">操作</th>
               </tr>
             </thead>
@@ -68,13 +67,11 @@
                 </td>
                 <td style="max-width: 220px">
                   <div class="cell-main">{{ p.name || p.ref }}</div>
+                  <div v-if="p.type === 'herb'" class="cell-sub">{{ p.occurrences }} 处组成</div>
                 </td>
-                <td style="max-width: 320px">
+                <td style="max-width: 340px">
                   <div class="cell-sub">{{ whereOf(p) }}</div>
                   <div class="small">{{ p.excerpt || '—' }}</div>
-                </td>
-                <td class="small" style="max-width: 160px">
-                  <div>{{ scopeOf(p) }}</div>
                 </td>
                 <td class="nowrap">
                   <div class="btn-group">
@@ -511,17 +508,11 @@ function kindOf(type: VocabPendingType): VocabKind {
   return type === 'formula' ? 'formula' : 'herb'
 }
 
-/** 「涉及」列的合并口径：药味看被引用处数，方名与碰撞看书目。 */
-function scopeOf(p: VocabPendingItem): string {
-  if (p.type === 'herb') return `${p.occurrences} 处组成 · ${p.bookCount} 本书`
-  if (p.type === 'formula') return `${p.bookCount} 本书`
-  return '—'
-}
-
-/** 出处定位：书 · 章 · 第几条，照着就能翻回原文。 */
+/** 出处定位：书 · 章 · 第几条，照着就能翻回原文；只有书名时说明章条没定位到。 */
 function whereOf(p: VocabPendingItem): string {
   const parts = [p.bookName, p.chapterName, p.clauseNo].filter(Boolean)
-  return parts.length ? parts.join(' · ') : '出处待查'
+  if (!parts.length) return '—'
+  return parts.length === 1 ? `${parts[0]} · 未定位到章节` : parts.join(' · ')
 }
 
 async function loadPending(p = 1) {

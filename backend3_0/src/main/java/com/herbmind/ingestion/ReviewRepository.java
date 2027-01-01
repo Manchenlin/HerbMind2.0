@@ -307,9 +307,14 @@ public class ReviewRepository {
     }
 
     public List<FormulaAcross> formulasAcrossBooks() {
+        // 同一个方名可能有多行（多本书、或同一本书里多次出现），代表行优先挑"有正文提及"的那行，
+        // 否则出处列会退化成查不到章节。
         return jdbc.query(
-                "SELECT min(f.id) AS id, min(f.name) AS name, f.norm_name, count(DISTINCT f.book_id) AS books"
-                        + " FROM formula f GROUP BY f.norm_name ORDER BY books DESC, f.norm_name",
+                "SELECT (array_agg(f.id ORDER BY (m.id IS NULL), f.id))[1] AS id,"
+                        + " (array_agg(f.name ORDER BY (m.id IS NULL), f.id))[1] AS name,"
+                        + " f.norm_name, count(DISTINCT f.book_id) AS books"
+                        + " FROM formula f LEFT JOIN mention m ON m.formula_id = f.id"
+                        + " GROUP BY f.norm_name ORDER BY books DESC, f.norm_name",
                 (rs, i) -> new FormulaAcross(rs.getString("id"), rs.getString("name"),
                         rs.getString("norm_name"), rs.getInt("books")));
     }
