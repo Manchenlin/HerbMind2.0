@@ -4,7 +4,7 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: 9341a8a095d9206a -->
+<!-- SOURCE_HASH: 9a5a852aabae1599 -->
 
 ## 事实源与权威边界
 
