@@ -210,25 +210,23 @@ public class VocabOpsService {
                 herb.exampleFormula() + dosage,
                 "导入时按「药名＋剂量」认出来的，词表里没有这味药；确认后立即参与判分，登记别名只对之后的导入生效",
                 herb.herbId());
+        location(item, reviewRepo.firstMentionOfHerb(herb.herbId()).orElse(null));
         item.put("occurrences", herb.occurrences());
         item.put("bookCount", herb.bookCount());
-        item.put("books", null);
         item.put("taskId", null);
-        item.put("bookId", null);
         return item;
     }
 
     private Map<String, Object> formulaView(ReviewRepository.FormulaAcross formula) {
-        String context = reviewRepo.firstMentionText(formula.formulaId()).orElse(formula.name());
+        ReviewRepository.MentionRef ref = reviewRepo.firstMention(formula.formulaId()).orElse(null);
         Map<String, Object> item = pendingItem(TYPE_FORMULA, formula.name(), formula.name(),
-                excerptAround(context, formula.name()),
+                excerptAround(ref == null ? formula.name() : ref.displayText(), formula.name()),
                 "书中认出的方名，词表里没有（或登记为否）；确认后立即计入匹配率与题池，登记别名只对之后的导入生效",
                 formula.formulaId());
+        location(item, ref);
         item.put("occurrences", formula.bookCount());
         item.put("bookCount", formula.bookCount());
-        item.put("books", formula.bookNames());
         item.put("taskId", null);
-        item.put("bookId", null);
         return item;
     }
 
@@ -238,11 +236,13 @@ public class VocabOpsService {
                 collision.displayA() + " / " + collision.displayB(),
                 "归一值相同、显示值不同，确认前两条都不入库；要带正文补写，得回导入任务里处置",
                 collision.collisionId());
+        item.put("bookName", collision.bookName());
+        item.put("chapterName", null);
+        item.put("clauseNo", null);
+        item.put("bookId", collision.bookId());
         item.put("occurrences", 1);
         item.put("bookCount", 1);
-        item.put("books", collision.bookName());
         item.put("taskId", collision.taskId());
-        item.put("bookId", collision.bookId());
         return item;
     }
 
@@ -257,6 +257,14 @@ public class VocabOpsService {
         item.put("reason", reason);
         item.put("targetId", targetId);
         return item;
+    }
+
+    /** 出处定位：书＋章＋条号，管理员照着就能翻回原文；取不到就一律 null。 */
+    private void location(Map<String, Object> item, ReviewRepository.MentionRef ref) {
+        item.put("bookName", ref == null ? null : ref.bookName());
+        item.put("chapterName", ref == null ? null : ref.chapterName());
+        item.put("clauseNo", ref == null ? null : ref.clauseNo());
+        item.put("bookId", ref == null ? null : ref.bookId());
     }
 
     private String excerpt(String text) {

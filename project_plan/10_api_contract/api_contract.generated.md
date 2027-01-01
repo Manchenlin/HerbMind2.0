@@ -4,7 +4,7 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: a9d21e7f6bb98e4a -->
+<!-- SOURCE_HASH: 4e3ad8a77a8c85e2 -->
 
 ## 事实源与权威边界
 
@@ -800,14 +800,16 @@
 | `label` | string | 中文标签 |
 | `name` | string \| null | 可拿去确认／登记别名／标为噪声的名字；碰撞为 `null` |
 | `ref` | string | 展示串：药味带出现次数，碰撞是两个显示值 |
-| `excerpt` | string | 出处示例（方名＋剂量）或原文摘录 |
+| `excerpt` | string | 出处示例（方名＋剂量）或原文摘录（以名字为中心截取） |
+| `bookName` | string \| null | 出处书名 |
+| `chapterName` | string \| null | 出处章名 |
+| `clauseNo` | string \| null | 出处条号 |
 | `reason` | string | 为什么进清单 |
 | `targetId` | string | 药味 id／方剂 id／碰撞 id |
 | `occurrences` | number | 药味＝被引用次数，方名＝出现在几本书，碰撞＝1 |
 | `bookCount` | number | 涉及书目数 |
-| `books` | string \| null | 涉及书目名（方名与碰撞有值） |
 | `taskId` | string \| null | 碰撞挂着的那次导入任务（跳转用） |
-| `bookId` | string \| null | 碰撞所属书目 |
+| `bookId` | string \| null | 出处书目 id |
 
 错误：`1001` 类型不认识；`1002` 分页越界。
 <!-- HAND:END -->

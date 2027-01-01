@@ -140,6 +140,41 @@ public class ReviewRepository {
         return rows.stream().findFirst();
     }
 
+    /** 一处出处：哪本书、哪一章、第几条、原文（词表运营页要能照着回查，光给摘录不够）。 */
+    public record MentionRef(String bookId, String bookName, String chapterName, String clauseNo,
+                             int seq, String displayText) {
+    }
+
+    private static final String MENTION_REF_SELECT =
+            "SELECT b.id AS book_id, b.name AS book_name, c.name AS chapter_name, u.clause_no,"
+                    + " u.seq, u.display_text"
+                    + " FROM mention m JOIN content_unit u ON u.id = m.unit_id"
+                    + " JOIN chapter c ON c.id = u.chapter_id"
+                    + " JOIN book b ON b.id = u.book_id";
+
+    private static MentionRef mapMentionRef(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new MentionRef(rs.getString("book_id"), rs.getString("book_name"),
+                rs.getString("chapter_name"), rs.getString("clause_no"), rs.getInt("seq"),
+                rs.getString("display_text"));
+    }
+
+    /** 方名的第一处出处（正文里提到的第一条）。 */
+    public Optional<MentionRef> firstMention(String formulaId) {
+        List<MentionRef> rows = jdbc.query(MENTION_REF_SELECT
+                        + " WHERE m.formula_id = ? ORDER BY m.is_primary DESC, u.id LIMIT 1",
+                (rs, i) -> mapMentionRef(rs), formulaId);
+        return rows.stream().findFirst();
+    }
+
+    /** 药味的出处按"含它的某个方"取：组成项本身没有章节，方才有。 */
+    public Optional<MentionRef> firstMentionOfHerb(String herbId) {
+        List<MentionRef> rows = jdbc.query(MENTION_REF_SELECT
+                        + " JOIN formula_herb fh ON fh.formula_id = m.formula_id"
+                        + " WHERE fh.herb_id = ? ORDER BY m.is_primary DESC, u.id LIMIT 1",
+                (rs, i) -> mapMentionRef(rs), herbId);
+        return rows.stream().findFirst();
+    }
+
     public int countPendingCollisions(String taskId) {
         Integer n = jdbc.queryForObject(
                 "SELECT count(*) FROM norm_collision WHERE import_task_id = ? AND verdict = '未确认'",
@@ -268,18 +303,15 @@ public class ReviewRepository {
     }
 
     /** 同一个方名可能出现在多本书里，词表只按名认一条，故按 norm_name 聚合。 */
-    public record FormulaAcross(String formulaId, String name, String normName, int bookCount,
-                                String bookNames) {
+    public record FormulaAcross(String formulaId, String name, String normName, int bookCount) {
     }
 
     public List<FormulaAcross> formulasAcrossBooks() {
         return jdbc.query(
-                "SELECT min(f.id) AS id, min(f.name) AS name, f.norm_name, count(DISTINCT f.book_id) AS books,"
-                        + " string_agg(DISTINCT b.name, '、') AS book_names"
-                        + " FROM formula f JOIN book b ON b.id = f.book_id"
-                        + " GROUP BY f.norm_name ORDER BY books DESC, f.norm_name",
+                "SELECT min(f.id) AS id, min(f.name) AS name, f.norm_name, count(DISTINCT f.book_id) AS books"
+                        + " FROM formula f GROUP BY f.norm_name ORDER BY books DESC, f.norm_name",
                 (rs, i) -> new FormulaAcross(rs.getString("id"), rs.getString("name"),
-                        rs.getString("norm_name"), rs.getInt("books"), rs.getString("book_names")));
+                        rs.getString("norm_name"), rs.getInt("books")));
     }
 
     /** 未确认的碰撞不区分任务：词表页要看到"全库还挂着哪些"。 */

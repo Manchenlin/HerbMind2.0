@@ -610,8 +610,10 @@ export interface VocabPendingItem {
   /** 出现次数（药味＝被引用次数，方名＝出现在几本书，碰撞＝1） */
   occurrences: number
   bookCount: number
-  /** 涉及书目（方名与碰撞有值） */
-  books: string | null
+  /** 出处定位：书、章、条号（照着能翻回原文；碰撞只有书名） */
+  bookName: string | null
+  chapterName: string | null
+  clauseNo: string | null
   /** 碰撞挂着的那次导入任务；其它两类为 null */
   taskId: string | null
   bookId: string | null

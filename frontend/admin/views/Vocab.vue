@@ -70,11 +70,11 @@
                   <div class="cell-main">{{ p.name || p.ref }}</div>
                 </td>
                 <td style="max-width: 320px">
+                  <div class="cell-sub">{{ whereOf(p) }}</div>
                   <div class="small">{{ p.excerpt || '—' }}</div>
                 </td>
-                <td class="small" style="max-width: 220px">
+                <td class="small" style="max-width: 160px">
                   <div>{{ scopeOf(p) }}</div>
-                  <div v-if="p.books && p.type === 'formula'" class="cell-sub">{{ p.books }}</div>
                 </td>
                 <td class="nowrap">
                   <div class="btn-group">
@@ -515,7 +515,13 @@ function kindOf(type: VocabPendingType): VocabKind {
 function scopeOf(p: VocabPendingItem): string {
   if (p.type === 'herb') return `${p.occurrences} 处组成 · ${p.bookCount} 本书`
   if (p.type === 'formula') return `${p.bookCount} 本书`
-  return p.books || '—'
+  return '—'
+}
+
+/** 出处定位：书 · 章 · 第几条，照着就能翻回原文。 */
+function whereOf(p: VocabPendingItem): string {
+  const parts = [p.bookName, p.chapterName, p.clauseNo].filter(Boolean)
+  return parts.length ? parts.join(' · ') : '出处待查'
 }
 
 async function loadPending(p = 1) {
