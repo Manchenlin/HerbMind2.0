@@ -212,24 +212,7 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/AskHistoryView.vue'),
     meta: { title: '会话历史', owner: '域3', proto: 'ask.html' }
   },
-  {
-    path: '/admin',
-    name: 'admin',
-    component: () => import('@/views/AdminView.vue'),
-    meta: { title: '治理后台', owner: '域3', proto: 'admin.html' }
-  },
-  {
-    path: '/admin/review',
-    name: 'admin-review',
-    component: () => import('@/views/AdminReviewView.vue'),
-    meta: { title: '复核工单', owner: '域3', proto: 'admin.html' }
-  },
-  {
-    path: '/admin/issues',
-    name: 'admin-issues',
-    component: () => import('@/views/AdminIssuesView.vue'),
-    meta: { title: 'OCR 疑点', owner: '域3', proto: 'admin.html' }
-  },
+  // 治理后台属管理端（frontend/admin），学习者端不设入口也不挂路由
   // ---- 待实现（占位，含负责人与原型指引）----
   ...PAGES.map<RouteRecordRaw>((p) => ({
     path: p.path,

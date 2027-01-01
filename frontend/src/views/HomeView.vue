@@ -145,8 +145,7 @@ const modules: Array<{
  *  导入底本属管理员动作，入口在管理端（/admin/index.html#/import），不放这里。 */
 const more = [
   { to: '/v3/wrong', label: '错题本' },
-  { to: '/apply', label: '申请书目' },
-  { to: '/admin', label: '治理后台' }
+  { to: '/apply', label: '申请书目' }
 ]
 </script>
 
