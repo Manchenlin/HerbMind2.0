@@ -8,6 +8,7 @@ import com.herbmind.common.api.BizException;
 import com.herbmind.common.api.ErrorCode;
 import com.herbmind.common.api.PageResult;
 import com.herbmind.content.SourceBlock;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -209,9 +210,13 @@ public class ExerciseService {
                     item.put("source", SourceBlock.of(unit.bookName(), unit.chapterName(),
                             unit.clauseNo(), unit.quotedBook(), unit.quotedChapter(),
                             unit.quotedClause()));
-                    item.put("question", repo.findLatestQuestionForUnit(row.objectId())
-                            .map(this::questionNodeWithoutAnswer)
-                            .orElse(null));
+                    ExerciseRepository.QuestionRow existing =
+                            repo.findLatestQuestionForUnit(row.objectId()).orElse(null);
+                    // 该单元没有可用题目（被下架或从没出过）时就地补一道：复习必须能做，
+                    // 否则档位推不动，条目会一直挂在"今日到期"里（D-108 后续，FR-409）
+                    item.put("question", existing != null
+                            ? questionNodeWithoutAnswer(existing)
+                            : ensureQuestionForUnit(row.objectId()));
                 });
             } else if ("question".equals(row.objectType())) {
                 // 导入题直接以题目为复习对象（FR-824）：只回显题目与书目，没有依据原文
@@ -227,6 +232,50 @@ public class ExerciseService {
         data.put("list", list);
         data.put("count", list.size());
         return data;
+    }
+
+    /**
+     * 复习补题（FR-409）：到期单元没有可用题目时就地补一道并落库，保证"今天到期的都能做"。
+     * <p>补出来的题必须挂这个单元作依据单元——否则作答推进的是别的单元的档位，这一条永远做不掉。
+     * 因此只认"这个单元自己 primary 提及的方剂"：先用选择题（题干取该单元原文片段），
+     * 出不了就退到组成匹配；两者都不成立（该单元没有 primary 方名、或组成不足 2 味）时返回
+     * {@code null}，由前端如实提示，不伪造题目。
+     */
+    private Map<String, Object> ensureQuestionForUnit(String unitId) {
+        try {
+            Optional<ExerciseRepository.ChoiceCandidate> choice = repo.findChoiceCandidateForUnit(unitId);
+            if (choice.isPresent()) {
+                ExerciseRepository.ChoiceCandidate candidate = choice.get();
+                String fingerprint = reviewFingerprint(TYPE_CHOICE, unitId, candidate.formulaId());
+                Optional<Map<String, Object>> reused = reuse(fingerprint);
+                if (reused.isPresent()) {
+                    return reused.get();
+                }
+                return buildChoiceNode(candidate, compositionsOfBook(candidate.bookId()), fingerprint);
+            }
+            Optional<ExerciseRepository.FormulaCandidate> composition =
+                    repo.findCompositionCandidateForUnit(unitId);
+            if (composition.isEmpty()) {
+                return null;
+            }
+            ExerciseRepository.FormulaCandidate candidate = composition.get();
+            List<ExerciseRepository.HerbRow> correctHerbs =
+                    repo.findCompositions(List.of(candidate.formulaId()));
+            if (correctHerbs.size() < 2) {
+                return null;
+            }
+            String fingerprint = reviewFingerprint(TYPE_COMPOSITION, unitId, candidate.formulaId());
+            Optional<Map<String, Object>> reused = reuse(fingerprint);
+            if (reused.isPresent()) {
+                return reused.get();
+            }
+            return buildCompositionNode(candidate, correctHerbs,
+                    compositionsOfBook(candidate.bookId()), fingerprint);
+        } catch (DuplicateKeyException e) {
+            // 同一单元曾出过同指纹的题、被下架且已有作答：既不能重出（撞唯一键）也不能复用（判分会 3005）。
+            // 这种单元只能等管理员恢复上架，列表里如实留空，不硬造一道新指纹的题。
+            return null;
+        }
     }
 
     /** 今日待复习数量与连续学习天数（FR-410）。 */
@@ -295,29 +344,38 @@ public class ExerciseService {
 
             Map<String, List<ExerciseRepository.HerbRow>> compositions =
                     bookCompositions.computeIfAbsent(candidate.bookId(), this::compositionsOfBook);
-            Set<String> correctSet = herbIds(compositions.get(candidate.formulaId()));
-            List<String> distractors = new ArrayList<>();
-            repo.findBookFormulas(candidate.bookId(), 200).stream()
-                    .filter(option -> !option.id().equals(candidate.formulaId()))
-                    .filter(option -> !option.name().equals(candidate.formulaName()))
-                    .sorted(Comparator
-                            .comparingInt((ExerciseRepository.FormulaOption option) ->
-                                    symmetricDifference(correctSet,
-                                            herbIds(compositions.get(option.id()))))
-                            .thenComparing(ExerciseRepository.FormulaOption::normName)
-                            .thenComparing(ExerciseRepository.FormulaOption::id))
-                    .forEach(option -> distractors.add(option.name()));
-
-            BuiltOptions built = buildOptions(candidate.formulaName(), distractors, fingerprint);
-            if (built.isEmpty()) {
-                continue;
+            Map<String, Object> node = buildChoiceNode(candidate, compositions, fingerprint);
+            if (node != null) {
+                result.add(node);
             }
-            String stem = "《" + candidate.bookName() + "》·" + candidate.chapterName()
-                    + "：「" + fragment(candidate.displayText()) + "」所载方剂是？";
-            result.add(persist(TYPE_CHOICE, stem, built, fingerprint,
-                    List.of(candidate.unitId())));
         }
         return result;
+    }
+
+    /** 一道选择题的装配与落库（练习出题与复习补题共用）。 */
+    private Map<String, Object> buildChoiceNode(ExerciseRepository.ChoiceCandidate candidate,
+                                                Map<String, List<ExerciseRepository.HerbRow>> compositions,
+                                                String fingerprint) {
+        Set<String> correctSet = herbIds(compositions.get(candidate.formulaId()));
+        List<String> distractors = new ArrayList<>();
+        repo.findBookFormulas(candidate.bookId(), 200).stream()
+                .filter(option -> !option.id().equals(candidate.formulaId()))
+                .filter(option -> !option.name().equals(candidate.formulaName()))
+                .sorted(Comparator
+                        .comparingInt((ExerciseRepository.FormulaOption option) ->
+                                symmetricDifference(correctSet,
+                                        herbIds(compositions.get(option.id()))))
+                        .thenComparing(ExerciseRepository.FormulaOption::normName)
+                        .thenComparing(ExerciseRepository.FormulaOption::id))
+                .forEach(option -> distractors.add(option.name()));
+
+        BuiltOptions built = buildOptions(candidate.formulaName(), distractors, fingerprint);
+        if (built.isEmpty()) {
+            return null;
+        }
+        String stem = "《" + candidate.bookName() + "》·" + candidate.chapterName()
+                + "：「" + fragment(candidate.displayText()) + "」所载方剂是？";
+        return persist(TYPE_CHOICE, stem, built, fingerprint, List.of(candidate.unitId()));
     }
 
     private List<Map<String, Object>> createComposition(String userId, String bookId,
@@ -350,36 +408,47 @@ public class ExerciseService {
 
             Map<String, List<ExerciseRepository.HerbRow>> compositions =
                     bookCompositions.computeIfAbsent(candidate.bookId(), this::compositionsOfBook);
-            String correctText = compositionText(correctHerbs);
-            Set<String> correctSet = herbIds(correctHerbs);
-            List<String> distractors = new ArrayList<>();
-            repo.findBookFormulas(candidate.bookId(), 200).stream()
-                    .filter(option -> !option.id().equals(candidate.formulaId()))
-                    .filter(option -> {
-                        List<ExerciseRepository.HerbRow> herbs = compositions.get(option.id());
-                        return herbs != null && herbs.size() >= 2;
-                    })
-                    .filter(option -> !compositionText(compositions.get(option.id()))
-                            .equals(correctText))
-                    .sorted(Comparator
-                            .comparingInt((ExerciseRepository.FormulaOption option) ->
-                                    Math.abs(compositions.get(option.id()).size() - correctHerbs.size()))
-                            .thenComparingInt(option -> symmetricDifference(correctSet,
-                                    herbIds(compositions.get(option.id()))))
-                            .thenComparing(ExerciseRepository.FormulaOption::normName)
-                            .thenComparing(ExerciseRepository.FormulaOption::id))
-                    .forEach(option -> distractors.add(compositionText(compositions.get(option.id()))));
-
-            BuiltOptions built = buildOptions(correctText, distractors, fingerprint);
-            if (built.isEmpty()) {
-                continue;
+            Map<String, Object> node =
+                    buildCompositionNode(candidate, correctHerbs, compositions, fingerprint);
+            if (node != null) {
+                result.add(node);
             }
-            String stem = "《" + candidate.bookName() + "》·" + candidate.chapterName()
-                    + "所载「" + candidate.name() + "」的组成是？";
-            result.add(persist(TYPE_COMPOSITION, stem, built, fingerprint,
-                    List.of(candidate.unitId())));
         }
         return result;
+    }
+
+    /** 一道组成匹配题的装配与落库（练习出题与复习补题共用）。 */
+    private Map<String, Object> buildCompositionNode(ExerciseRepository.FormulaCandidate candidate,
+                                                     List<ExerciseRepository.HerbRow> correctHerbs,
+                                                     Map<String, List<ExerciseRepository.HerbRow>> compositions,
+                                                     String fingerprint) {
+        String correctText = compositionText(correctHerbs);
+        Set<String> correctSet = herbIds(correctHerbs);
+        List<String> distractors = new ArrayList<>();
+        repo.findBookFormulas(candidate.bookId(), 200).stream()
+                .filter(option -> !option.id().equals(candidate.formulaId()))
+                .filter(option -> {
+                    List<ExerciseRepository.HerbRow> herbs = compositions.get(option.id());
+                    return herbs != null && herbs.size() >= 2;
+                })
+                .filter(option -> !compositionText(compositions.get(option.id()))
+                        .equals(correctText))
+                .sorted(Comparator
+                        .comparingInt((ExerciseRepository.FormulaOption option) ->
+                                Math.abs(compositions.get(option.id()).size() - correctHerbs.size()))
+                        .thenComparingInt(option -> symmetricDifference(correctSet,
+                                herbIds(compositions.get(option.id()))))
+                        .thenComparing(ExerciseRepository.FormulaOption::normName)
+                        .thenComparing(ExerciseRepository.FormulaOption::id))
+                .forEach(option -> distractors.add(compositionText(compositions.get(option.id()))));
+
+        BuiltOptions built = buildOptions(correctText, distractors, fingerprint);
+        if (built.isEmpty()) {
+            return null;
+        }
+        String stem = "《" + candidate.bookName() + "》·" + candidate.chapterName()
+                + "所载「" + candidate.name() + "」的组成是？";
+        return persist(TYPE_COMPOSITION, stem, built, fingerprint, List.of(candidate.unitId()));
     }
 
     private List<Map<String, Object>> createComparison(String userId, String bookId,
@@ -676,8 +745,20 @@ public class ExerciseService {
     }
 
     private String fingerprint(String type, List<String> unitIds, String entity) {
-        String raw = RULE_VERSION + "|" + type + "|" + String.join(",", sorted(unitIds))
-                + "|" + entity;
+        return sha256(RULE_VERSION + "|" + type + "|" + String.join(",", sorted(unitIds))
+                + "|" + entity);
+    }
+
+    /**
+     * 复习补题的指纹：规则版本带 {@code -review} 后缀（FR-409）。
+     * <p>同一单元若曾出过同指纹的题、被下架且已有作答，走练习的指纹会被唯一键挡住
+     * （既不能删、也不能复用失效题），换独立后缀才能"下架后重出"，且不与练习出题的复用口径混在一起。
+     */
+    private String reviewFingerprint(String type, String unitId, String entity) {
+        return sha256(RULE_VERSION + "-review|" + type + "|" + unitId + "|" + entity);
+    }
+
+    private String sha256(String raw) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(raw.getBytes(StandardCharsets.UTF_8)));

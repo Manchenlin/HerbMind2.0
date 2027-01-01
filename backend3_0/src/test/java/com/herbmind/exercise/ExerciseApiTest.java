@@ -341,6 +341,36 @@ class ExerciseApiTest {
     }
 
     @Test
+    @DisplayName("复习补题：到期单元的题被下架后，到期列表就地补一道，作答能推进档位")
+    void dueReviewBackfillsQuestion() throws Exception {
+        Fixture fixture = choiceFixture("桂枝汤", "麻黄汤", "小柴胡汤");
+        String questionId = createOne("选择题", fixture.bookId());
+        json(post("/api/app/exercises/" + questionId + "/answer",
+                "{\"optionId\":\"" + wrongOption(questionId, answerKey(questionId)) + "\"}"));
+        jdbc.update("UPDATE question SET invalidated_at = now() WHERE id = ?", questionId);
+        jdbc.update("UPDATE review_item SET due_at = now() - interval '1 hour' WHERE user_id = ?",
+                learner.userId());
+
+        JsonNode due = json(get("/api/app/reviews/due")).path("data");
+        assertThat(due.path("count").asInt()).isEqualTo(1);
+        JsonNode item = due.path("list").get(0);
+        String freshId = item.path("question").path("questionId").asText();
+        assertThat(freshId).isNotBlank().isNotEqualTo(questionId);
+        assertThat(item.path("question").has("answerKey")).isFalse();
+
+        // 补出来的题必须挂在这个到期单元上，否则作答推进的是别的条目的档位
+        String reviewUnit = jdbc.queryForObject("SELECT object_id FROM review_item"
+                + " WHERE user_id = ?", String.class, learner.userId());
+        assertThat(jdbc.queryForObject("SELECT unit_id FROM question_unit"
+                + " WHERE question_id = ?", String.class, freshId)).isEqualTo(reviewUnit);
+
+        JsonNode answered = json(post("/api/app/exercises/" + freshId + "/answer",
+                "{\"optionId\":\"" + answerKey(freshId) + "\"}")).path("data");
+        assertThat(answered.path("correct").asBoolean()).isTrue();
+        assertThat(answered.path("review").path("intervalIndex").asInt()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("错题簿：按题目去重、带原文出处、分页越界返 1002")
     void wrongAnswersArePaged() throws Exception {
         Fixture fixture = choiceFixture("桂枝汤", "麻黄汤", "小柴胡汤");

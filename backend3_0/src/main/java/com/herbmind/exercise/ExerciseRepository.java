@@ -36,14 +36,15 @@ public class ExerciseRepository {
     private static final String ARCHIVED = "已入库";
 
     /**
-     * "这条复习条目还有没有可作答的题"：生成题看依据单元下最新题是否失效，
-     * 导入题看题目本身是否失效。下架/删题后条目自动从到期列表与计数里消失，
-     * 避免出现"角标 5 条、点开全是空卡"（D-108）。
+     * "这条复习条目还该不该出现在今日到期里"：指向的单元／题目必须还在。
+     * <p>单元型条目只校验单元存在——题被下架或从没出过时，{@code ExerciseService} 会就地补一道
+     * （FR-409），所以不能按"有没有有效题"过滤，否则补题根本没机会执行；
+     * 题干型条目（导入题）没有补题余地，下架即视为不可复习。
+     * 真正的孤儿（书被删、单元已不存在）由这一条挡掉，避免"角标 5 条、点开全是空卡"（D-108）。
      */
     private static final String ANSWERABLE =
             " AND ((r.object_type = 'content_unit' AND EXISTS ("
-                    + "   SELECT 1 FROM question_unit qu JOIN question q ON q.id = qu.question_id"
-                    + "   WHERE qu.unit_id = r.object_id AND q.invalidated_at IS NULL))"
+                    + "   SELECT 1 FROM content_unit cu WHERE cu.id = r.object_id))"
                     + " OR (r.object_type = 'question' AND EXISTS ("
                     + "   SELECT 1 FROM question q WHERE q.id = r.object_id"
                     + "   AND q.invalidated_at IS NULL)))";
@@ -151,6 +152,26 @@ public class ExerciseRepository {
                 (rs, i) -> rs.getString("code"), code).stream().findFirst().isPresent();
     }
 
+    /**
+     * 选择题候选的公共 SELECT：一个单元恰有一条 primary 提及的典籍原文。
+     * <p>按范围取（列表）与按单元取（复习补题）共用，避免两处口径漂移。
+     */
+    private static final String CHOICE_SELECT =
+            "SELECT u.id AS unit_id, u.book_id, b.name AS book_name, u.chapter_id,"
+                    + " c.name AS chapter_name, u.seq, u.display_text, u.clause_no,"
+                    + " u.quoted_from_book, u.quoted_from_chapter, u.quoted_from_clause,"
+                    + " f.id AS formula_id, f.name AS formula_name, f.norm_name AS formula_norm_name"
+                    + " FROM content_unit u"
+                    + " JOIN book b ON b.id = u.book_id AND b.status = '" + ARCHIVED
+                    + "' AND btrim(b.name) <> ''"
+                    + " JOIN chapter c ON c.id = u.chapter_id AND btrim(c.name) <> ''"
+                    + " JOIN mention m ON m.unit_id = u.id AND m.is_primary"
+                    + " JOIN formula f ON f.id = m.formula_id"
+                    + " WHERE u.source_nature = '典籍原文' AND u.criteria_complete"
+                    + " AND btrim(u.display_text) <> ''"
+                    + " AND (SELECT count(*) FROM mention m2"
+                    + "      WHERE m2.unit_id = u.id AND m2.is_primary) = 1";
+
     /** 选择题候选：一个单元恰有一条 primary 提及的典籍原文。 */
     public List<ChoiceCandidate> findChoiceCandidates(String bookId, String chapterId,
                                                       String formulaId, int limit) {
@@ -160,20 +181,7 @@ public class ExerciseRepository {
             sql.append(CHAPTER_CTE);
             args.add(chapterId);
         }
-        sql.append("SELECT u.id AS unit_id, u.book_id, b.name AS book_name, u.chapter_id,")
-                .append(" c.name AS chapter_name, u.seq, u.display_text, u.clause_no,")
-                .append(" u.quoted_from_book, u.quoted_from_chapter, u.quoted_from_clause,")
-                .append(" f.id AS formula_id, f.name AS formula_name, f.norm_name AS formula_norm_name")
-                .append(" FROM content_unit u")
-                .append(" JOIN book b ON b.id = u.book_id AND b.status = '").append(ARCHIVED)
-                .append("' AND btrim(b.name) <> ''")
-                .append(" JOIN chapter c ON c.id = u.chapter_id AND btrim(c.name) <> ''")
-                .append(" JOIN mention m ON m.unit_id = u.id AND m.is_primary")
-                .append(" JOIN formula f ON f.id = m.formula_id")
-                .append(" WHERE u.source_nature = '典籍原文' AND u.criteria_complete")
-                .append(" AND btrim(u.display_text) <> ''")
-                .append(" AND (SELECT count(*) FROM mention m2")
-                .append("      WHERE m2.unit_id = u.id AND m2.is_primary) = 1");
+        sql.append(CHOICE_SELECT);
         if (bookId != null) {
             sql.append(" AND u.book_id = ?");
             args.add(bookId);
@@ -222,6 +230,34 @@ public class ExerciseRepository {
         sql.append(" ORDER BY f.norm_name ASC, f.id ASC LIMIT ?");
         args.add(limit);
         return jdbc.query(sql.toString(), ExerciseRepository::mapFormula, args.toArray());
+    }
+
+    /**
+     * 指定单元的选择题候选（复习补题用，FR-409）：口径与 {@link #findChoiceCandidates} 一致，
+     * 只是把范围锁到一个单元上。补出来的题必须挂这个单元作依据，否则作答推进的是别的单元的档位。
+     */
+    public Optional<ChoiceCandidate> findChoiceCandidateForUnit(String unitId) {
+        return jdbc.query(CHOICE_SELECT + " AND u.id = ? LIMIT 1",
+                ExerciseRepository::mapChoice, unitId).stream().findFirst();
+    }
+
+    /** 指定单元的组成匹配候选（复习补题用）：该单元 primary 提及的方剂且组成 ≥ 2 味。 */
+    public Optional<FormulaCandidate> findCompositionCandidateForUnit(String unitId) {
+        return jdbc.query("SELECT f.id, f.book_id, b.name AS book_name, f.name, f.norm_name,"
+                        + " u.id AS unit_id, u.chapter_id, c.name AS chapter_name,"
+                        + " u.display_text, u.clause_no, u.quoted_from_book,"
+                        + " u.quoted_from_chapter, u.quoted_from_clause"
+                        + " FROM content_unit u"
+                        + " JOIN book b ON b.id = u.book_id AND b.status = '" + ARCHIVED
+                        + "' AND btrim(b.name) <> ''"
+                        + " JOIN chapter c ON c.id = u.chapter_id AND btrim(c.name) <> ''"
+                        + " JOIN mention m ON m.unit_id = u.id AND m.is_primary"
+                        + " JOIN formula f ON f.id = m.formula_id"
+                        + " WHERE u.id = ? AND u.source_nature = '典籍原文' AND u.criteria_complete"
+                        + " AND btrim(u.display_text) <> ''"
+                        + " AND (SELECT count(*) FROM formula_herb fh WHERE fh.formula_id = f.id) >= 2"
+                        + " ORDER BY m.id ASC LIMIT 1",
+                ExerciseRepository::mapFormula, unitId).stream().findFirst();
     }
 
     /** 类方比较候选：同书、双方都有 primary 记载、组成集合不同。 */
