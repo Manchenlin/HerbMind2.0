@@ -60,7 +60,7 @@ public class GovernanceRepository {
                     .append(" AND g.queued_at < now() - make_interval(days => ?)");
             args.add(OVERDUE_DAYS);
         }
-        sql.append(" ORDER BY g.queued_at ASC");
+        sql.append(" ORDER BY g.queued_at DESC");
         return jdbc.query(sql.toString(), (rs, i) -> mapGap(rs), args.toArray());
     }
 

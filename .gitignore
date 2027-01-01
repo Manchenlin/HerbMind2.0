@@ -16,6 +16,9 @@ docker/volumes/
 *.log
 .env
 
+# 本地私有配置覆盖（含模型密钥等，绝不进仓库）
+backend3_0/config/application.yml
+
 # ★ 数据快照：体积大，一律不进仓库（由团队私下分发，见 docs/新人上手指南.md）
 herbmind_data.sql
 herbmind_data.sql.gz

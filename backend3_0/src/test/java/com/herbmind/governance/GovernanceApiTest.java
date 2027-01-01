@@ -108,18 +108,19 @@ class GovernanceApiTest {
         String pendingCheck = insertGap("待检不可见的问题", bookId, "待检", "待处理", daysAgo(8));
 
         JsonNode all = data(getJson("/api/admin/gaps", adminToken));
-        assertThat(ids(all, "gapId")).containsExactly(handled, overdue, fresh);
+        // 倒序：最新入队在最上面（2027-01-01 口径）
+        assertThat(ids(all, "gapId")).containsExactly(fresh, overdue, handled);
         assertThat(pendingCheck).isNotIn(ids(all, "gapId"));
 
-        JsonNode overdueNode = all.get(0);
-        assertThat(overdueNode.path("overdue").asBoolean()).isFalse();
+        JsonNode newestNode = all.get(0);
+        assertThat(newestNode.path("overdue").asBoolean()).isFalse();
         JsonNode overdueOnly = data(getJson("/api/admin/gaps", adminToken, "overdue", "true"));
         assertThat(ids(overdueOnly, "gapId")).containsExactly(overdue);
         assertThat(overdueOnly.get(0).path("overdue").asBoolean()).isTrue();
         assertThat(overdueOnly.get(0).path("bookTitle").asText()).isEqualTo("伤寒论底本");
 
         assertThat(ids(data(getJson("/api/admin/gaps", adminToken, "status", "待处理")), "gapId"))
-                .containsExactly(overdue, fresh);
+                .containsExactly(fresh, overdue);
         assertThat(ids(data(getJson("/api/admin/gaps", adminToken, "status", "已补")), "gapId"))
                 .containsExactly(handled);
 
