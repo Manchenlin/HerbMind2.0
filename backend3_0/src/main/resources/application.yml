@@ -57,7 +57,8 @@ herbmind:
     llm:
       base-url: ${LLM_API_BASE:https://api.siliconflow.cn/v1}
       api-key: ${LLM_API_KEY:}
-      model: ${LLM_MODEL:Qwen/Qwen2.5-7B-Instruct}
+      # 默认用 14B 以上：7B 不按"逐字引用"给格式，B 通道会一直回退到 C2（2027-01-01 联调结论）
+      model: ${LLM_MODEL:Qwen/Qwen2.5-32B-Instruct}
       timeout-seconds: ${LLM_TIMEOUT_SECONDS:20}
 
 review:
