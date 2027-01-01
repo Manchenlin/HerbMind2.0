@@ -97,5 +97,7 @@ FR-814,api,GET /api/admin/import-tasks/{id}/report,报告补药味匹配率/未�
 FR-815,api,GET /api/admin/import-tasks/{id}/report;GET /api/admin/audit-logs;GET /api/admin/vocab-revisions?action=&page=&size=,任务记所用修订号，审计可反查；变更流水按修订号倒序可查（v1.9 补流水）
 FR-816,rule,,种子与在线确认写同一份 vocab_item，靠 source 列区分（v1.8 补）
 FR-817,api,POST /api/admin/import-tasks/{id}/collisions/{collisionId}/resolve;GET /api/admin/import-tasks/{id}/review-items?type=&page=,三处置＋挂起队列（v1.8 补）
-FR-820,api,DELETE /api/admin/books/{id};GET /api/admin/books?status=,删书与内容、清理收藏与笔记；词表与审计保留（v1.9 补，D-101）
+FR-820,api,DELETE /api/admin/books/{id};GET /api/admin/books?status=,删书与内容、清理收藏与笔记，并清指向这些对象的复习条目与该书题库题；词表与审计保留（v1.9 补，D-101；v1.11 补复习条目与题库题，D-108）
 FR-824,api,POST /api/admin/questions/import,题目导入：md 解析＋逐题校验＋内容指纹去重后直接入库，不建 question_unit（v1.10 补，D-107）
+FR-825,api,GET /api/admin/questions?bookId=&type=&status=&q=&page=&size=;POST /api/admin/questions;PATCH /api/admin/questions/{id};POST /api/admin/questions/{id}/invalidate;POST /api/admin/questions/{id}/restore;DELETE /api/admin/questions/{id},题目管理：查（书名／题型／状态／关键词）、增、改（限无依据单元且无作答）、下架／恢复、删（无作答物理删并清复习条目，有作答降为下架）（v1.11 补，D-108）
+FR-826,api,POST /api/app/exercises,练习按书目出题先用题库题补位，排除本人已作答与已进复习队列的题；按章节／方剂筛选不含题库题（v1.11 补，D-108）

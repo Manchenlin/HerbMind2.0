@@ -176,6 +176,7 @@ def main() -> None:
         "",
         "| 日期 | 变更 |",
         "|---|---|",
+        "| 2027-01-01 | 随 `docs/05` v0.59 重生成：新增题目管理六个端点——`GET /api/admin/questions`（按书目、题型、状态、关键词筛，书目取 `COALESCE(question.book_id, 依据单元所属书)`）、`POST /api/admin/questions`、`PATCH /api/admin/questions/{id}`、`POST /api/admin/questions/{id}/invalidate`、`POST /api/admin/questions/{id}/restore`、`DELETE /api/admin/questions/{id}`；`POST /api/app/exercises` 的口径改为「按书目先用题库题补位、排除已进复习队列的题」。方法数 69→75（`FR-825`、`FR-826`）。 |",
         "| 2027-01-01 | 随 `docs/05` v0.55 重生成：新增 `GET /api/admin/vocab-pending`（跨全库待处理清单，另返 `counts`）与 `GET /api/admin/vocab-revisions`（变更流水，按修订号倒序）；`GET /api/admin/vocab-items` 补 `q` 按名搜索。方法数 66→68。 |",
         "| 2026-12-31 | 随 `docs/05` v0.54 重生成：`POST /api/admin/import-tasks` 的 `bookId` 改可空并新增 `title／author／dynasty／edition` 四项元数据（缺书时现场建「待导入」书目，响应加 `bookId`、`bookCreated`）；`POST /api/app/book-applications` 的 `catalog` 改非必填。方法数不变（66）。 |",
         "| 2026-12-31 | 随 `docs/05` v0.53 重生成：新增 `GET /api/app/progress/books`（各书上次位置，按最近更新排序，`FR-211`）；`GET／PUT /api/app/progress` 语义收为「最近更新的一本」，路径与字段不变。方法数 65→66。 |",

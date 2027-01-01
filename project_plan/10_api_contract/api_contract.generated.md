@@ -4,13 +4,13 @@
 > 重新生成：`python project_plan/10_api_contract/gen_contract.py`。
 > 每个端点下的**手写区**（`HAND:BEGIN 方法 路径` 与 `HAND:END` 两条注释之间）会被原样保留，可以放心编辑。
 
-<!-- SOURCE_HASH: bb5ac13c3b97050a -->
+<!-- SOURCE_HASH: f615dd7eb2a1f2cf -->
 
 ## 事实源与权威边界
 
 | 内容 | 权威在哪 | 冲突时改哪边 |
 |---|---|---|
-| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 69 个方法） | 改 `docs/05`，然后重跑本脚本 |
+| 有哪些端点、如何分组、端点职责 | `thinkForProject/docs/05` §10.3（本文件共投影 75 个方法） | 改 `docs/05`，然后重跑本脚本 |
 | 每条需求由哪些端点覆盖 | `thinkForProject/track/02_需求到端点.csv` | 改边表 |
 | 请求／响应字段、错误码细节 | **本文件的手写区** | 改本文件；`docs/05` 只定义 §10.4 的 3 个关键接口 |
 | 端点必须满足的规则类约束 | 边表 `coverage=rule` 的行 | 改边表 |
@@ -884,6 +884,162 @@
 | `missingTypes` | array | `{type,reason}`：所选题型在文件里没有题目；原因优先取文件末尾声明，未写则为「文件中未出现该题型的题目」 |
 <!-- HAND:END -->
 
+### `GET /api/admin/questions?bookId=&type=&status=&q=&page=&size=`
+
+题目管理列表：按书目、题型、状态（`有效`／`已下架`）与题干关键词筛，按创建时间倒序；书目取 `COALESCE(question.book_id, 依据单元所属书)`，生成题也能按书名查到；每行带作答数与「是否有依据单元」（v0.59，`FR-825`）
+
+- **覆盖需求**：`FR-825`
+
+<!-- HAND:BEGIN GET /api/admin/questions?bookId=&type=&status=&q=&page=&size= -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `bookId` | string | 否 | 按书目筛；生成题按依据单元所属书参与筛选 |
+| `type` | string | 否 | `选择题`／`组成匹配`／`类方比较`，非法值 `1001` |
+| `status` | string | 否 | `有效`／`已下架`，省略＝全部 |
+| `q` | string | 否 | 题干关键词，子串匹配 |
+| `page` | int | 否 | 从 1 开始，默认 1 |
+| `size` | int | 否 | 默认 20，上限 100 |
+
+#### 响应 `data`
+
+`{list,total,page,size}`，元素：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `questionId` | string | 题目标识 |
+| `type` | string | 三种题型之一 |
+| `stem` | string | 题干 |
+| `options` | array | `[{id,text}]`，2～8 项 |
+| `answerKey` | string | 正确选项 id |
+| `bookId`／`bookName` | string\|null | 书目：导入题取 `question.book_id`，生成题回退到依据单元所属书 |
+| `origin` | string | `生成`（有依据单元）／`题库`（导入或后台新增） |
+| `attemptCount` | int | 作答条数；>0 时改题与物理删除都会被拒 |
+| `status` | string | `有效`／`已下架` |
+| `editable` | boolean | 后端算好的"能不能改"：`origin=题库 且 attemptCount=0` |
+| `createdAt` | string | 带时区的 ISO-8601 |
+
+错误：`1001` 题型或状态取值非法；`1002` 分页越界。页码越界返空 `list` 与真实 `total`。
+<!-- HAND:END -->
+
+### `POST /api/admin/questions`
+
+后台新增题库题：题型、书目、题干、2～8 个选项、答案；校验与题目导入同一套（`QuestionPayload`），书目必须 `已入库`；`sha256(import-v1|题型|书目|题干|选项|答案)` 命重返 3004（v0.59，`FR-825`）
+
+- **覆盖需求**：`FR-825`
+
+<!-- HAND:BEGIN POST /api/admin/questions -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | string | 是 | `选择题`／`组成匹配`／`类方比较`，非法值 `1001` |
+| `bookId` | string | 是 | 只接受 `status='已入库'` 的书；不存在 `3001`，未入库 `3005` |
+| `stem` | string | 是 | 题干非空 |
+| `options` | array | 是 | `[{id,text}]`，2～8 个、选项内容不重复，标号自动转大写 |
+| `answerKey` | string | 是 | 必须是已给选项的 id |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `questionId` | string | 新题标识；其余字段回列表取 |
+
+错误：`1001` 题型非法／书目为空／题干空／选项数量或答案不合规（原因逐条可读，如「选项至少 2 个」）；`3001` 书目不存在；`3005` 书目未入库；`3004` 与已有题内容指纹相同。
+<!-- HAND:END -->
+
+### `PATCH /api/admin/questions/{id}`
+
+改题：只有**无依据单元且无作答记录**的题可改，改后重算指纹；有 `question_unit`（生成题，题面由正文装配）返 3005、有作答记录返 3005、与别的题撞指纹返 3004（v0.59，`FR-825`）
+
+- **覆盖需求**：`FR-825`
+
+<!-- HAND:BEGIN PATCH /api/admin/questions/{id} -->
+#### 请求
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | string | 否 | 不给则用原值 |
+| `bookId` | string | 否 | 不给则用原值（原值为空时必给，否则 `1001`） |
+| `stem` | string | 是 | 改题必须整份给出题干与选项、答案（不做局部字段合并） |
+| `options` | array | 是 | `[{id,text}]`，2～8 个 |
+| `answerKey` | string | 是 | 必须是已给选项的 id |
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `questionId` | string | 题目标识 |
+| `fingerprint` | string | 改后重算的内容指纹（与列表的 `editable` 无直接关系，仅供排查重复） |
+
+错误：`3001` 题目不存在；`3005` 该题有依据单元（生成题）或已有作答记录，不允许改题面；`1001` 入参不合规；`3004` 改完与别的题重复。
+<!-- HAND:END -->
+
+### `POST /api/admin/questions/{id}/invalidate`
+
+下架：写 `question.invalidated_at`，此后不出题、不进复习到期与错题本，判分返 3005；历史作答保留（v0.59，`FR-825`）
+
+- **覆盖需求**：`FR-825`
+
+<!-- HAND:BEGIN POST /api/admin/questions/{id}/invalidate -->
+#### 请求
+
+无请求体。
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `questionId` | string | 题目标识 |
+| `status` | string | 固定 `已下架` |
+
+副作用：此后该题不出题、不进复习到期与错题本；已存在的复习条目保留但不再计入到期数；判分返 `3005`。错误：`3001` 题目不存在。
+<!-- HAND:END -->
+
+### `POST /api/admin/questions/{id}/restore`
+
+恢复上架：清 `invalidated_at`，语义与下架相反（v0.59，`FR-825`）
+
+- **覆盖需求**：`FR-825`
+
+<!-- HAND:BEGIN POST /api/admin/questions/{id}/restore -->
+#### 请求
+
+无请求体。
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `questionId` | string | 题目标识 |
+| `status` | string | 固定 `有效` |
+
+错误：`3001` 题目不存在。
+<!-- HAND:END -->
+
+### `DELETE /api/admin/questions/{id}`
+
+删除题目，两级：无作答 → 物理删（先清 `review_item(object_type='question')` 再删 `question_unit` 与 `question`），回 `action='已删除'`；有作答 → 自动改为下架，回 `action='已下架'` 与 `reason`（`attempt` 外键是 `ON DELETE RESTRICT`，历史不能抹）（v0.59，`FR-825`）
+
+- **覆盖需求**：`FR-825`
+
+<!-- HAND:BEGIN DELETE /api/admin/questions/{id} -->
+#### 请求
+
+无请求体。
+
+#### 响应 `data`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `questionId` | string | 题目标识 |
+| `action` | string | `已删除`（无作答，物理删）／`已下架`（有作答，自动降级） |
+| `reason` | string\|null | `已下架` 时给"该题已有 N 条作答记录，已改为下架（历史记录保留）"；`已删除` 时为 `null` |
+
+错误：`3001` 题目不存在。前端按 `action` 区分提示，不要把降级说成"删除成功"。
+<!-- HAND:END -->
+
 ## 阅读（UC-05）
 
 ### `GET /api/app/books`
@@ -1229,7 +1385,7 @@
 
 出题：范围 + 题型 + 数量（≤20）
 
-- **覆盖需求**：`FR-209`、`FR-401`、`FR-402`
+- **覆盖需求**：`FR-209`、`FR-401`、`FR-402`、`FR-826`
 - **约束 FR-403**：题目由结构化规则生成，同范围可复现
 - **约束 FR-404**：唯一正解判定在生成阶段
 - **约束 FR-406**：判据不全的实体不进题池
@@ -1729,6 +1885,7 @@
 
 | 日期 | 变更 |
 |---|---|
+| 2027-01-01 | 随 `docs/05` v0.59 重生成：新增题目管理六个端点——`GET /api/admin/questions`（按书目、题型、状态、关键词筛，书目取 `COALESCE(question.book_id, 依据单元所属书)`）、`POST /api/admin/questions`、`PATCH /api/admin/questions/{id}`、`POST /api/admin/questions/{id}/invalidate`、`POST /api/admin/questions/{id}/restore`、`DELETE /api/admin/questions/{id}`；`POST /api/app/exercises` 的口径改为「按书目先用题库题补位、排除已进复习队列的题」。方法数 69→75（`FR-825`、`FR-826`）。 |
 | 2027-01-01 | 随 `docs/05` v0.55 重生成：新增 `GET /api/admin/vocab-pending`（跨全库待处理清单，另返 `counts`）与 `GET /api/admin/vocab-revisions`（变更流水，按修订号倒序）；`GET /api/admin/vocab-items` 补 `q` 按名搜索。方法数 66→68。 |
 | 2026-12-31 | 随 `docs/05` v0.54 重生成：`POST /api/admin/import-tasks` 的 `bookId` 改可空并新增 `title／author／dynasty／edition` 四项元数据（缺书时现场建「待导入」书目，响应加 `bookId`、`bookCreated`）；`POST /api/app/book-applications` 的 `catalog` 改非必填。方法数不变（66）。 |
 | 2026-12-31 | 随 `docs/05` v0.53 重生成：新增 `GET /api/app/progress/books`（各书上次位置，按最近更新排序，`FR-211`）；`GET／PUT /api/app/progress` 语义收为「最近更新的一本」，路径与字段不变。方法数 65→66。 |
