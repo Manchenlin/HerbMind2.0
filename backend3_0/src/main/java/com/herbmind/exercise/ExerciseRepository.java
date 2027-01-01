@@ -34,6 +34,19 @@ public class ExerciseRepository {
                     + " FROM question q LEFT JOIN book b ON b.id = q.book_id";
 
     private static final String ARCHIVED = "已入库";
+
+    /**
+     * "这条复习条目还有没有可作答的题"：生成题看依据单元下最新题是否失效，
+     * 导入题看题目本身是否失效。下架/删题后条目自动从到期列表与计数里消失，
+     * 避免出现"角标 5 条、点开全是空卡"（D-108）。
+     */
+    private static final String ANSWERABLE =
+            " AND ((r.object_type = 'content_unit' AND EXISTS ("
+                    + "   SELECT 1 FROM question_unit qu JOIN question q ON q.id = qu.question_id"
+                    + "   WHERE qu.unit_id = r.object_id AND q.invalidated_at IS NULL))"
+                    + " OR (r.object_type = 'question' AND EXISTS ("
+                    + "   SELECT 1 FROM question q WHERE q.id = r.object_id"
+                    + "   AND q.invalidated_at IS NULL)))";
     private static final String CHAPTER_CTE =
             "WITH RECURSIVE sub AS (SELECT id FROM chapter WHERE id = ?"
                     + " UNION ALL SELECT c.id FROM chapter c JOIN sub ON c.parent_id = sub.id) ";
@@ -351,9 +364,10 @@ public class ExerciseRepository {
     }
 
     public List<ReviewRow> findDueReviews(String userId, OffsetDateTime now, int limit) {
-        return jdbc.query("SELECT id, object_type, object_id, interval_index, due_at"
-                        + " FROM review_item WHERE user_id = ? AND due_at <= ?"
-                        + " ORDER BY due_at ASC, id ASC LIMIT ?",
+        return jdbc.query("SELECT r.id, r.object_type, r.object_id, r.interval_index, r.due_at"
+                        + " FROM review_item r WHERE r.user_id = ? AND r.due_at <= ?"
+                        + ANSWERABLE
+                        + " ORDER BY r.due_at ASC, r.id ASC LIMIT ?",
                 (rs, i) -> new ReviewRow(rs.getString("id"), rs.getString("object_type"),
                         rs.getString("object_id"), rs.getInt("interval_index"),
                         rs.getObject("due_at", OffsetDateTime.class)),
@@ -361,8 +375,10 @@ public class ExerciseRepository {
     }
 
     public long countDueReviews(String userId, OffsetDateTime now) {
-        Long count = jdbc.queryForObject("SELECT count(*) FROM review_item"
-                + " WHERE user_id = ? AND due_at <= ?", Long.class, userId, now);
+        Long count = jdbc.queryForObject("SELECT count(*) FROM review_item r"
+                        + " WHERE r.user_id = ? AND r.due_at <= ?"
+                        + ANSWERABLE,
+                Long.class, userId, now);
         return count == null ? 0L : count;
     }
 
@@ -377,12 +393,13 @@ public class ExerciseRepository {
                         + "  WHERE user_id = ? AND NOT is_correct GROUP BY question_id"
                         + ")"
                         + " SELECT q.id AS question_id, q.type, q.stem, w.created_at, c.n,"
-                        + " u.id AS unit_id, u.display_text, b.name AS book_name,"
+                        + " u.id AS unit_id, u.display_text, COALESCE(b.name, bq.name) AS book_name,"
                         + " ch.name AS chapter_name, u.clause_no, u.quoted_from_book,"
                         + " u.quoted_from_chapter, u.quoted_from_clause"
                         + " FROM wrong w"
-                        + " JOIN question q ON q.id = w.question_id"
+                        + " JOIN question q ON q.id = w.question_id AND q.invalidated_at IS NULL"
                         + " JOIN counted c ON c.question_id = w.question_id"
+                        + " LEFT JOIN book bq ON bq.id = q.book_id"
                         + " LEFT JOIN LATERAL (SELECT unit_id FROM question_unit"
                         + "   WHERE question_id = q.id ORDER BY ord ASC LIMIT 1) qu ON true"
                         + " LEFT JOIN content_unit u ON u.id = qu.unit_id"
@@ -393,9 +410,137 @@ public class ExerciseRepository {
     }
 
     public long countWrongAnswers(String userId) {
-        Long count = jdbc.queryForObject("SELECT count(DISTINCT question_id) FROM attempt"
-                + " WHERE user_id = ? AND NOT is_correct", Long.class, userId);
+        Long count = jdbc.queryForObject("SELECT count(DISTINCT a.question_id) FROM attempt a"
+                        + " JOIN question q ON q.id = a.question_id AND q.invalidated_at IS NULL"
+                        + " WHERE a.user_id = ? AND NOT a.is_correct", Long.class, userId);
         return count == null ? 0L : count;
+    }
+
+    /** 该对象是否已在该用户的复习队列里（FR-403：出题不再出已在复习队列的题）。 */
+    public boolean hasReviewItem(String userId, String objectType, String objectId) {
+        Boolean hit = jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM review_item"
+                        + " WHERE user_id = ? AND object_type = ? AND object_id = ?)",
+                Boolean.class, userId, objectType, objectId);
+        return Boolean.TRUE.equals(hit);
+    }
+
+    /**
+     * 练习可用的题库题（FR-826）：有效、属于该书、题目本身未答过、且未进入复习队列。
+     * 只按书目取——导入题没有章节与方剂归属，按章节/方剂筛选时不含它们。
+     */
+    public List<QuestionRow> findPracticeQuestions(String userId, String bookId, String type,
+                                                   int limit) {
+        return jdbc.query(QUESTION_SELECT
+                        + " WHERE q.invalidated_at IS NULL AND q.book_id = ? AND q.type = ?"
+                        + " AND NOT EXISTS (SELECT 1 FROM attempt a"
+                        + "   WHERE a.question_id = q.id AND a.user_id = ?)"
+                        + " AND NOT EXISTS (SELECT 1 FROM review_item r"
+                        + "   WHERE r.user_id = ? AND r.object_type = 'question'"
+                        + "   AND r.object_id = q.id)"
+                        + " ORDER BY q.created_at DESC, q.id DESC LIMIT ?",
+                ExerciseRepository::mapQuestion, bookId, type, userId, userId, limit);
+    }
+
+    /** 题目管理的列表：书目取 book_id，生成题回退到依据单元所属书。 */
+    public List<AdminQuestionRow> findAdminQuestions(String bookId, String type, String keyword,
+                                                     String status, int limit, long offset) {
+        List<Object> args = new ArrayList<>();
+        String where = adminWhere(bookId, type, keyword, status, args);
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query("SELECT q.id, q.type, q.stem, q.options::text AS options,"
+                        + " q.answer_key, q.invalidated_at, q.created_at,"
+                        + " COALESCE(q.book_id, x.book_id) AS effective_book_id,"
+                        + " COALESCE(bq.name, bx.name) AS book_name,"
+                        + " (SELECT count(*) FROM attempt a WHERE a.question_id = q.id) AS attempt_count,"
+                        + " EXISTS (SELECT 1 FROM question_unit qu WHERE qu.question_id = q.id)"
+                        + "   AS has_units"
+                        + " FROM question q"
+                        + " LEFT JOIN book bq ON bq.id = q.book_id"
+                        + " LEFT JOIN LATERAL (SELECT cu.book_id FROM question_unit qu"
+                        + "   JOIN content_unit cu ON cu.id = qu.unit_id"
+                        + "   WHERE qu.question_id = q.id ORDER BY qu.ord ASC LIMIT 1) x ON true"
+                        + " LEFT JOIN book bx ON bx.id = x.book_id"
+                        + where
+                        + " ORDER BY q.created_at DESC, q.id DESC LIMIT ? OFFSET ?",
+                ExerciseRepository::mapAdminQuestion, args.toArray());
+    }
+
+    public long countAdminQuestions(String bookId, String type, String keyword, String status) {
+        List<Object> args = new ArrayList<>();
+        String where = adminWhere(bookId, type, keyword, status, args);
+        Long count = jdbc.queryForObject("SELECT count(*) FROM question q"
+                + " LEFT JOIN LATERAL (SELECT cu.book_id FROM question_unit qu"
+                + "   JOIN content_unit cu ON cu.id = qu.unit_id"
+                + "   WHERE qu.question_id = q.id ORDER BY qu.ord ASC LIMIT 1) x ON true"
+                + where, Long.class, args.toArray());
+        return count == null ? 0L : count;
+    }
+
+    private static String adminWhere(String bookId, String type, String keyword, String status,
+                                     List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (bookId != null) {
+            where.append(" AND COALESCE(q.book_id, x.book_id) = ?");
+            args.add(bookId);
+        }
+        if (type != null) {
+            where.append(" AND q.type = ?");
+            args.add(type);
+        }
+        if (keyword != null) {
+            where.append(" AND position(? in q.stem) > 0");
+            args.add(keyword);
+        }
+        if ("有效".equals(status)) {
+            where.append(" AND q.invalidated_at IS NULL");
+        } else if ("已下架".equals(status)) {
+            where.append(" AND q.invalidated_at IS NOT NULL");
+        }
+        return where.toString();
+    }
+
+    public record AdminQuestionRow(String id, String type, String stem, String options,
+                                   String answerKey, OffsetDateTime invalidatedAt,
+                                   OffsetDateTime createdAt, String bookId, String bookName,
+                                   int attemptCount, boolean hasUnits) {
+    }
+
+    private static AdminQuestionRow mapAdminQuestion(ResultSet rs, int rowNum) throws SQLException {
+        return new AdminQuestionRow(rs.getString("id"), rs.getString("type"), rs.getString("stem"),
+                rs.getString("options"), rs.getString("answer_key"),
+                rs.getObject("invalidated_at", OffsetDateTime.class),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getString("effective_book_id"), rs.getString("book_name"),
+                rs.getInt("attempt_count"), rs.getBoolean("has_units"));
+    }
+
+    public void invalidateQuestion(String id) {
+        jdbc.update("UPDATE question SET invalidated_at = now()"
+                + " WHERE id = ? AND invalidated_at IS NULL", id);
+    }
+
+    public void restoreQuestion(String id) {
+        jdbc.update("UPDATE question SET invalidated_at = NULL WHERE id = ?", id);
+    }
+
+    /** 物理删除：先清多态引用（复习条目）与依据单元，再删题目本身（有作答时外键会拒绝）。 */
+    public void deleteQuestionWithRefs(String id) {
+        jdbc.update("DELETE FROM review_item WHERE object_type = 'question' AND object_id = ?", id);
+        jdbc.update("DELETE FROM question_unit WHERE question_id = ?", id);
+        jdbc.update("DELETE FROM question WHERE id = ?", id);
+    }
+
+    public void updateQuestion(String id, String stem, String optionsJson, String answerKey,
+                               String fingerprint) {
+        jdbc.update("UPDATE question SET stem = ?, options = ?::jsonb, answer_key = ?,"
+                + " fingerprint = ? WHERE id = ?", stem, optionsJson, answerKey, fingerprint, id);
+    }
+
+    public int countAttemptsOfQuestion(String questionId) {
+        Integer count = jdbc.queryForObject("SELECT count(*) FROM attempt WHERE question_id = ?",
+                Integer.class, questionId);
+        return count == null ? 0 : count;
     }
 
     /** 有作答的日期（东八区），用于连续学习天数。 */

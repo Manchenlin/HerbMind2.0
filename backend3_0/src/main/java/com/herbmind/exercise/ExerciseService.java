@@ -98,14 +98,34 @@ public class ExerciseService {
         validateScope(bookId, chapterId, formulaId);
 
         int candidateLimit = Math.min(size * 5 + 10, 200);
-        List<Map<String, Object>> questions = switch (type) {
-            case TYPE_CHOICE -> createChoice(bookId, chapterId, formulaId, size, candidateLimit);
-            case TYPE_COMPOSITION ->
-                    createComposition(bookId, chapterId, formulaId, size, candidateLimit);
-            case TYPE_COMPARISON ->
-                    createComparison(bookId, chapterId, formulaId, size, candidateLimit);
-            default -> throw new BizException(ErrorCode.PARAM_INVALID, "不支持的题型：" + type);
-        };
+        List<Map<String, Object>> questions = new ArrayList<>();
+        // 题库题优先（FR-826）：只在"按书、不限定章节/方剂"时纳入——导入题没有这两层归属。
+        // 取题条件（SQL 里写死）：有效、该书、本人没答过、且不在复习队列，避免练与复习撞车。
+        if (bookId != null && chapterId == null && formulaId == null) {
+            for (ExerciseRepository.QuestionRow row
+                    : repo.findPracticeQuestions(userId, bookId, type, size)) {
+                Map<String, Object> node = questionNode(row);
+                node.put("origin", "题库");
+                node.put("bookName", row.bookName());
+                questions.add(node);
+            }
+        }
+        int remaining = size - questions.size();
+        if (remaining > 0) {
+            List<Map<String, Object>> generated = switch (type) {
+                case TYPE_CHOICE ->
+                        createChoice(userId, bookId, chapterId, formulaId, remaining, candidateLimit);
+                case TYPE_COMPOSITION ->
+                        createComposition(userId, bookId, chapterId, formulaId, remaining, candidateLimit);
+                case TYPE_COMPARISON ->
+                        createComparison(userId, bookId, chapterId, formulaId, remaining, candidateLimit);
+                default -> throw new BizException(ErrorCode.PARAM_INVALID, "不支持的题型：" + type);
+            };
+            for (Map<String, Object> node : generated) {
+                node.put("origin", "生成");
+            }
+            questions.addAll(generated);
+        }
 
         if (questions.isEmpty()) {
             throw new BizException(ErrorCode.NO_QUALIFIED_RECORD,
@@ -241,6 +261,8 @@ public class ExerciseService {
             item.put("lastWrongAt", row.lastWrongAt());
             item.put("unitId", row.unitId());
             item.put("displayText", row.displayText());
+            // 导入题没有依据单元，只有书目：错题本用它代替原文回看（FR-824）
+            item.put("bookName", row.bookName());
             item.put("source", row.unitId() == null ? null : SourceBlock.of(row.bookName(),
                     row.chapterName(), row.clauseNo(), row.quotedBook(),
                     row.quotedChapter(), row.quotedClause()));
@@ -249,7 +271,7 @@ public class ExerciseService {
         return PageResult.of(list, total, pageNo, WRONG_PAGE_SIZE);
     }
 
-    private List<Map<String, Object>> createChoice(String bookId, String chapterId,
+    private List<Map<String, Object>> createChoice(String userId, String bookId, String chapterId,
                                                     String formulaId, int size, int candidateLimit) {
         List<ExerciseRepository.ChoiceCandidate> candidates =
                 repo.findChoiceCandidates(bookId, chapterId, formulaId, candidateLimit);
@@ -259,6 +281,9 @@ public class ExerciseService {
         for (ExerciseRepository.ChoiceCandidate candidate : candidates) {
             if (result.size() >= size) {
                 break;
+            }
+            if (repo.hasReviewItem(userId, "content_unit", candidate.unitId())) {
+                continue;
             }
             String fingerprint = fingerprint(TYPE_CHOICE, List.of(candidate.unitId()),
                     candidate.formulaId());
@@ -295,8 +320,8 @@ public class ExerciseService {
         return result;
     }
 
-    private List<Map<String, Object>> createComposition(String bookId, String chapterId,
-                                                         String formulaId, int size,
+    private List<Map<String, Object>> createComposition(String userId, String bookId,
+                                                         String chapterId, String formulaId, int size,
                                                          int candidateLimit) {
         List<ExerciseRepository.FormulaCandidate> candidates =
                 repo.findCompositionCandidates(bookId, chapterId, formulaId, candidateLimit);
@@ -306,6 +331,9 @@ public class ExerciseService {
         for (ExerciseRepository.FormulaCandidate candidate : candidates) {
             if (result.size() >= size) {
                 break;
+            }
+            if (repo.hasReviewItem(userId, "content_unit", candidate.unitId())) {
+                continue;
             }
             List<ExerciseRepository.HerbRow> correctHerbs =
                     repo.findCompositions(List.of(candidate.formulaId()));
@@ -354,8 +382,8 @@ public class ExerciseService {
         return result;
     }
 
-    private List<Map<String, Object>> createComparison(String bookId, String chapterId,
-                                                        String formulaId, int size,
+    private List<Map<String, Object>> createComparison(String userId, String bookId,
+                                                        String chapterId, String formulaId, int size,
                                                         int candidateLimit) {
         List<ExerciseRepository.PairCandidate> candidates =
                 repo.findComparisonCandidates(bookId, chapterId, formulaId, candidateLimit);
@@ -365,6 +393,10 @@ public class ExerciseService {
         for (ExerciseRepository.PairCandidate candidate : candidates) {
             if (result.size() >= size) {
                 break;
+            }
+            if (repo.hasReviewItem(userId, "content_unit", candidate.a().unitId())
+                    || repo.hasReviewItem(userId, "content_unit", candidate.b().unitId())) {
+                continue;
             }
             Map<String, List<ExerciseRepository.HerbRow>> compositions =
                     bookCompositions.computeIfAbsent(candidate.bookId(), this::compositionsOfBook);
@@ -477,7 +509,11 @@ public class ExerciseService {
         }
     }
 
-    /** 已生成题复用：有效题直接用；失效题无作答引用时删除后重出，有作答则跳过（§19.1.2）。 */
+    /**
+     * 已生成题复用（§19.1.2）。
+     * <p>自 D-108 起<b>失效题一律不再出</b>：无作答的失效题删掉重出，有作答的直接跳过——
+     * 否则管理端"下架"对用户侧不生效。
+     */
     private Optional<Map<String, Object>> reuse(String fingerprint) {
         Optional<ExerciseRepository.QuestionRow> existing = repo.findQuestionByFingerprint(fingerprint);
         if (existing.isEmpty()) {
@@ -487,10 +523,9 @@ public class ExerciseService {
         if (row.invalidatedAt() == null) {
             return Optional.of(questionNode(row));
         }
-        if (repo.hasAttempt(row.id())) {
-            return Optional.of(questionNode(row));
+        if (!repo.hasAttempt(row.id())) {
+            repo.deleteQuestion(row.id());
         }
-        repo.deleteQuestion(row.id());
         return Optional.empty();
     }
 

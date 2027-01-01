@@ -80,6 +80,12 @@ class BookDeletionApiTest {
                 "SELECT id FROM formula WHERE book_id = ? LIMIT 1", String.class, bookId);
         insertFavorite(unitId);
         insertNote(formulaId);
+        // 复习条目是多态引用，没有外键兜底：不显式清就会变成孤儿，
+        // 让"今日到期"角标虚高、列表里只剩"该条目没有可作答的题目"（D-108）
+        insertReviewItem("content_unit", unitId);
+        String questionId = insertImportedQuestion();
+        insertAttempt(questionId);
+        insertReviewItem("question", questionId);
 
         JsonNode data = data(mockMvc.perform(delete("/api/admin/books/{id}", bookId)
                         .header("Authorization", "Bearer " + adminToken()))
@@ -87,6 +93,7 @@ class BookDeletionApiTest {
         assertThat(data.path("deleted").path("units").asInt()).isPositive();
         assertThat(data.path("deleted").path("favorites").asInt()).isEqualTo(1);
         assertThat(data.path("deleted").path("notes").asInt()).isEqualTo(1);
+        assertThat(data.path("deleted").path("questions").asInt()).isEqualTo(1);
 
         assertThat(count("SELECT count(*) FROM book WHERE id = ?", bookId)).isZero();
         assertThat(count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId)).isZero();
@@ -96,6 +103,11 @@ class BookDeletionApiTest {
         assertThat(count("SELECT count(*) FROM norm_collision WHERE import_task_id = ?", taskId)).isZero();
         assertThat(count("SELECT count(*) FROM favorite WHERE object_id = ?", unitId)).isZero();
         assertThat(count("SELECT count(*) FROM note WHERE object_id = ?", formulaId)).isZero();
+        // 题目、作答与指向它们的复习条目一起清掉
+        assertThat(count("SELECT count(*) FROM question WHERE book_id = ?", bookId)).isZero();
+        assertThat(count("SELECT count(*) FROM attempt WHERE question_id = ?", questionId)).isZero();
+        assertThat(count("SELECT count(*) FROM review_item WHERE object_id IN (?, ?)",
+                unitId, questionId)).isZero();
         // 词表与审计不动
         assertThat(count("SELECT count(*) FROM vocab_item")).isPositive();
         assertThat(count("SELECT count(*) FROM audit_log WHERE action = 'BOOK_DELETE'"
@@ -115,6 +127,33 @@ class BookDeletionApiTest {
         jdbc.update("INSERT INTO note (id, user_id, object_type, object_id, text)"
                 + " VALUES (?, ?, 'formula', ?, '测例笔记')",
                 UUID.randomUUID().toString(), admin.userId(), formulaId);
+    }
+
+    private void insertReviewItem(String objectType, String objectId) {
+        jdbc.update("INSERT INTO review_item (id, user_id, object_type, object_id, interval_index, due_at)"
+                + " VALUES (?, ?, ?, ?, 0, now())",
+                UUID.randomUUID().toString(), admin.userId(), objectType, objectId);
+    }
+
+    /** 导入题：书目直接落在题目行上（V13），没有依据单元，只能靠 book_id 删。 */
+    private String insertImportedQuestion() {
+        String id = UUID.randomUUID().toString();
+        String type = jdbc.queryForObject(
+                "SELECT code FROM question_type WHERE enabled LIMIT 1", String.class);
+        String fingerprint = (UUID.randomUUID().toString() + UUID.randomUUID().toString())
+                .replace("-", "");
+        jdbc.update("INSERT INTO question (id, type, stem, options, answer_key, fingerprint, book_id)"
+                + " VALUES (?, ?, '删书测例题：桂枝例汤的组成是？',"
+                + " '[{\"id\":\"A\",\"text\":\"桂枝 白芍\"},{\"id\":\"B\",\"text\":\"麻黄 杏仁\"}]'::jsonb,"
+                + " 'A', ?, ?)",
+                id, type, fingerprint, bookId);
+        return id;
+    }
+
+    private void insertAttempt(String questionId) {
+        jdbc.update("INSERT INTO attempt (id, user_id, question_id, answer, is_correct)"
+                + " VALUES (?, ?, ?, 'A', true)",
+                UUID.randomUUID().toString(), admin.userId(), questionId);
     }
 
     private String createBook() {

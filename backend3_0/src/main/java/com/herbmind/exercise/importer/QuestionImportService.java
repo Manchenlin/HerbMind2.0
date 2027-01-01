@@ -9,10 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +30,6 @@ import java.util.UUID;
 @Service
 public class QuestionImportService {
 
-    private static final String IMPORT_RULE_VERSION = "import-v1";
-    private static final int MAX_OPTIONS = 8;
-    private static final int MIN_OPTIONS = 2;
     private static final String ARCHIVED = "已入库";
 
     private final ExerciseRepository repo;
@@ -78,21 +72,22 @@ public class QuestionImportService {
             int inserted = 0;
             for (QuestionMarkdownParser.QuestionDraft draft
                     : parsed.byType().getOrDefault(type, List.of())) {
-                String reason = validate(draft);
+                Map<String, String> options = draft.options();
+                String reason = QuestionPayload.validate(draft.stem(), options, draft.answer());
                 if (reason != null) {
                     failed.add(failure(type, draft.index(), reason));
                     continue;
                 }
-                Map<String, String> options = optionsOf(draft);
-                String fingerprint = fingerprint(type, actualBookId, draft.stem(), options,
-                        draft.answer());
+                String fingerprint = QuestionPayload.fingerprint(type, actualBookId, draft.stem(),
+                        options, draft.answer());
                 try {
                     if (repo.findQuestionByFingerprint(fingerprint).isPresent()) {
                         skipped++;
                         continue;
                     }
                     repo.insertQuestion(UUID.randomUUID().toString(), type, draft.stem(),
-                            writeJson(options), draft.answer(), fingerprint, actualBookId);
+                            QuestionPayload.writeJson(json, options), draft.answer(), fingerprint,
+                            actualBookId);
                     inserted++;
                     success++;
                 } catch (DuplicateKeyException duplicate) {
@@ -104,44 +99,6 @@ public class QuestionImportService {
 
         return new Result(actualBookId, book.name(), requested, byType, success, skipped, failed,
                 missingTypes(requested, parsed.byType(), parsed.reportedMissing()));
-    }
-
-    /** 逐题校验；返回 null 表示合格。 */
-    private String validate(QuestionMarkdownParser.QuestionDraft draft) {
-        if (draft.stem() == null || draft.stem().isBlank()) {
-            return "题干为空";
-        }
-        Map<String, String> options = draft.options();
-        if (options.size() < MIN_OPTIONS) {
-            return "选项少于 " + MIN_OPTIONS + " 个";
-        }
-        if (options.size() > MAX_OPTIONS) {
-            return "选项多于 " + MAX_OPTIONS + " 个";
-        }
-        List<String> seen = new ArrayList<>();
-        for (Map.Entry<String, String> option : options.entrySet()) {
-            if (option.getValue() == null || option.getValue().isBlank()) {
-                return "选项 " + option.getKey() + " 为空";
-            }
-            String key = option.getValue().replaceAll("\\s+", "");
-            if (seen.contains(key)) {
-                return "选项内容重复：" + option.getKey();
-            }
-            seen.add(key);
-        }
-        if (draft.answer() == null || draft.answer().isBlank()) {
-            return "缺少答案";
-        }
-        if (!options.containsKey(draft.answer())) {
-            return "答案「" + draft.answer() + "」不在已给选项里";
-        }
-        return null;
-    }
-
-    private Map<String, String> optionsOf(QuestionMarkdownParser.QuestionDraft draft) {
-        Map<String, String> ordered = new LinkedHashMap<>();
-        draft.options().keySet().stream().sorted().forEach(id -> ordered.put(id, draft.options().get(id)));
-        return ordered;
     }
 
     private List<String> normalizeTypes(List<String> types) {
@@ -193,40 +150,6 @@ public class QuestionImportService {
         item.put("index", index);
         item.put("reason", reason);
         return item;
-    }
-
-    /** 内容指纹：题型＋书目＋题干＋选项＋答案，同一道题无论导入几次都得到同一个值。 */
-    private String fingerprint(String type, String bookId, String stem,
-                               Map<String, String> options, String answer) {
-        StringBuilder builder = new StringBuilder(IMPORT_RULE_VERSION)
-                .append('|').append(type)
-                .append('|').append(bookId)
-                .append('|').append(stem.replaceAll("\\s+", ""));
-        options.forEach((id, text) -> builder.append('|').append(id).append('=')
-                .append(text.replaceAll("\\s+", "")));
-        builder.append("|answer=").append(answer);
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(
-                    digest.digest(builder.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "计算题目指纹失败");
-        }
-    }
-
-    private String writeJson(Map<String, String> options) {
-        List<Map<String, String>> list = new ArrayList<>();
-        options.forEach((id, text) -> {
-            Map<String, String> option = new LinkedHashMap<>();
-            option.put("id", id);
-            option.put("text", text);
-            list.add(option);
-        });
-        try {
-            return json.writeValueAsString(list);
-        } catch (Exception e) {
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "生成选项 JSON 失败");
-        }
     }
 
     private String literal(String value, String message) {

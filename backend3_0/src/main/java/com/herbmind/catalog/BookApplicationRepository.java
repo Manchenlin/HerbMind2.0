@@ -44,7 +44,8 @@ public class BookApplicationRepository {
 
     /**
      * 删除一本书及其全部内容（FR-820）。
-     * <p>顺序由外键决定：作答／题目 → 多态引用（收藏、笔记）→ 修正 → 提及 → 医案 → 抽样／碰撞
+     * <p>顺序由外键决定：复习条目 → 作答／题目（含按 {@code question.book_id} 挂的导入题）
+     * → 多态引用（收藏、笔记）→ 修正 → 提及 → 医案 → 抽样／碰撞
      * → 组成／方剂 → 单元 → 章节 → 任务 → 书。词表（{@code vocab_item}／{@code herb}／别名）
      * 与审计不动：前者跨书共享、用户也感知不到，后者是留痕。
      *
@@ -55,6 +56,10 @@ public class BookApplicationRepository {
         counts.put("units", count("SELECT count(*) FROM content_unit WHERE book_id = ?", bookId));
         counts.put("formulas", count("SELECT count(*) FROM formula WHERE book_id = ?", bookId));
         counts.put("tasks", count("SELECT count(*) FROM import_task WHERE book_id = ?", bookId));
+        counts.put("questions", count("SELECT count(*) FROM question q WHERE q.book_id = ?"
+                + " OR q.id IN (SELECT qu.question_id FROM question_unit qu"
+                + "   JOIN content_unit cu ON cu.id = qu.unit_id WHERE cu.book_id = ?)",
+                bookId, bookId));
         counts.put("favorites", count("SELECT count(*) FROM favorite WHERE"
                 + " (object_type = 'content_unit' AND object_id IN"
                 + "   (SELECT id FROM content_unit WHERE book_id = ?))"
@@ -78,10 +83,24 @@ public class BookApplicationRepository {
                 + " WHERE cu.book_id = ?";
         String tasksOf = "SELECT t.id FROM import_task t WHERE t.book_id = ?";
 
+        // 复习条目是多态引用，没有外键兜底：书一删就成孤儿，会让"今日到期"角标虚高、
+        // 列表里只剩"该条目没有可作答的题目"。所以按对象类型逐类清（D-108）。
+        jdbc.update("DELETE FROM review_item WHERE"
+                + " (object_type = 'content_unit' AND object_id IN (" + unitsOf + "))"
+                + " OR (object_type = 'formula' AND object_id IN (" + formulasOf + "))"
+                + " OR (object_type = 'case_record' AND object_id IN (" + casesOf + "))"
+                + " OR (object_type = 'question' AND (object_id IN (SELECT q.id FROM question q"
+                + "   WHERE q.book_id = ?) OR object_id IN (SELECT qu.question_id FROM question_unit qu"
+                + "   JOIN content_unit cu ON cu.id = qu.unit_id WHERE cu.book_id = ?)))",
+                bookId, bookId, bookId, bookId, bookId);
         jdbc.update("DELETE FROM attempt WHERE question_id IN (SELECT qu.question_id FROM question_unit qu"
                 + " JOIN content_unit cu ON cu.id = qu.unit_id WHERE cu.book_id = ?)", bookId);
+        // 导入题书目直接落在题目行上（V13），没有依据单元，需按 book_id 一并清掉
+        jdbc.update("DELETE FROM attempt WHERE question_id IN"
+                + " (SELECT q.id FROM question q WHERE q.book_id = ?)", bookId);
         jdbc.update("DELETE FROM question WHERE id IN (SELECT qu.question_id FROM question_unit qu"
                 + " JOIN content_unit cu ON cu.id = qu.unit_id WHERE cu.book_id = ?)", bookId);
+        jdbc.update("DELETE FROM question WHERE book_id = ?", bookId);
         jdbc.update("DELETE FROM favorite WHERE (object_type = 'content_unit' AND object_id IN ("
                 + unitsOf + ")) OR (object_type = 'formula' AND object_id IN (" + formulasOf + "))"
                 + " OR (object_type = 'case_record' AND object_id IN (" + casesOf + "))",
