@@ -32,7 +32,7 @@ public class ExplainController {
             @AuthenticationPrincipal AuthPrincipal principal,
             @RequestBody(required = false) ExplainService.AskRequest request) {
         requireLogin(principal);
-        return ApiResponse.ok(service.ask(request));
+        return ApiResponse.ok(service.ask(request, principal.userId()));
     }
 
     @PostMapping("/gaps")

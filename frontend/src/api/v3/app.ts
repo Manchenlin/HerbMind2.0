@@ -285,6 +285,12 @@ export interface AskResult {
   sources: Array<{ unitId: string; displayText: string; source: Source }>
   notice: string | null
   gapId: string | null
+  generation: {
+    channel: 'grounded' | 'model' | null
+    model: string | null
+    disclaimer: string | null
+    externalSources: Array<{ title: string; url: string }>
+  }
 }
 export const ask = (body: { question: string; anchor?: { unitId?: string; bookId?: string } }) =>
   request<AskResult>('/api/app/ask', { method: 'POST', body: JSON.stringify(body) })

@@ -4,7 +4,7 @@
       <span class="ph-bar"></span>
       <div>
         <h1>提问</h1>
-        <p class="muted">基于语料的检索式回答，答案附出处。</p>
+        <p class="muted">基于语料的检索式回答，答案附出处；库内无原文时由模型按通用知识作答并明确标注。</p>
       </div>
     </div>
 
@@ -26,6 +26,21 @@
 
     <div v-if="res" class="card" style="margin-top:16px">
       <span class="chip on">{{ statusLabel(res.status) }}</span>
+      <div
+        v-if="res.generation && res.generation.channel"
+        style="margin-top:10px;padding:10px 12px;border-left:4px solid #c9770a;background:#fff7e6;border-radius:4px"
+      >
+        <p style="margin:0;font-weight:600">{{ res.generation.disclaimer }}</p>
+        <p class="small" style="margin:6px 0 0">
+          <template v-if="res.generation.channel === 'model'">
+            本书未收录该问题的原文，以下是模型凭通用知识生成的介绍，不是典籍原文；涉及用法用量请以原文或教材为准。
+          </template>
+          <template v-else>
+            以下是模型对检索到的原文做的归纳，每句都能在下方出处里找到原句。
+          </template>
+          <template v-if="res.generation.model">（模型：{{ res.generation.model }}）</template>
+        </p>
+      </div>
       <template v-if="res.answer">
         <div v-for="(seg, i) in res.answer.segments" :key="i" style="margin-top:10px">
           <p style="white-space:pre-wrap">{{ seg.text }}</p>

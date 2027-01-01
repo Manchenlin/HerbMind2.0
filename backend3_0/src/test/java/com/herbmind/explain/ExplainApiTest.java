@@ -33,7 +33,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 并断言"生成关闭时一次模型都不调用"（FR-501）。
  * 测试数据直接落库，结束按外键顺序清理，不在开发库里留记录。
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        "herbmind.explain.generation-enabled=false",
+        "herbmind.explain.knowledge-enabled=false"})
 @AutoConfigureMockMvc
 @Import(FakeExplanationModelConfig.class)
 class ExplainApiTest {

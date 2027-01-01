@@ -6,6 +6,7 @@ import com.herbmind.content.SourceBlock;
 import com.herbmind.governance.DataDefectWriter;
 import com.herbmind.governance.GapWriter;
 import com.herbmind.norm.NormService;
+import com.herbmind.security.AuditLogWriter;
 import com.herbmind.security.ContentSafetyService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -20,14 +21,17 @@ import java.util.regex.Pattern;
 
 /**
  * 解释与拒答的编排（M-10，docs/05 §10.3「提问与缺口」、§10.4、§19.5）。
- * <p>判定按 {@code docs/04} 表 5-1 的 R1～R7 短路求值：
+ * <p>判定按 {@code docs/04} 表 5-1 的 R1～R7 短路求值（v0.56 按 D-106 加了 C2 通道）：
  * <ul>
- *   <li>R1 未命中、R2 无可用片段、R4 生成内容不可对应 → 拒答并写 {@code gap}；</li>
+ *   <li>R1 未命中、R2 无可用片段 → 先走 C2 通用知识作答（带 AI 标注并写缺口）；C2 不可用才拒答；</li>
  *   <li>R3 生成未启用 → 降级态，只给原文与出处（FR-501，与 {@code track/02} 的口径一致）；</li>
+ *   <li>R4 原文归纳无法逐句对应 → 先回退 C2，仍不可用才拒答并写 {@code gap}；</li>
  *   <li>R5 模型不可用 → 降级，<b>不写缺口</b>（NFR-23，故障不能记成内容缺失）；</li>
  *   <li>R7 出处不全 → 写 {@code data_defect}、不写缺口，该条不输出（§5.7.4）。</li>
  * </ul>
- * <p>生成式解释默认关闭；即便启用，输出也必须逐句落在某条依据原文里，否则按 R4 拒答。
+ * <p>生成式解释默认开启（D-106）：有可用原文走 B 通道，把原文交给模型归纳并逐句溯源；
+ * 无可用原文走 C2 通道，由模型凭通用知识作答。C2 的输出不接受溯源校验，因此<b>必须</b>带
+ * {@link #DISCLAIMER} 标注。B 通道输出无法逐句对应时先回退 C2，仍不可用才按 R4 拒答。
  */
 @Service
 public class ExplainService {
@@ -38,12 +42,22 @@ public class ExplainService {
     private static final String ARCHIVED = "已入库";
     private static final String CLASSIC_TEXT = "典籍原文";
 
+    /** AI 生成内容的固定标注：前端必须原样展示，不可隐藏（D-106）。 */
+    public static final String DISCLAIMER = "内容由 AI 生成，仅供参考";
+
+    /** 通道标识：B 基于原文归纳、C2 基于模型通用知识。 */
+    static final String CHANNEL_GROUNDED = "grounded";
+    static final String CHANNEL_MODEL = "model";
+
     static final String NOTICE_R1 = "未检索到可引用的原文，请换用更具体的篇名或方名";
     static final String NOTICE_R2 = "该篇有内容，但未找到可用片段，请换用更具体的篇名或方名";
     static final String NOTICE_R4 = "现有原文不足以回答，请换用更具体的篇名或方名";
     static final String NOTICE_R7 = "该条内容整理中";
     static final String NOTICE_R3 = "仅提供原文与出处";
     static final String NOTICE_R5 = "本次未提供解释";
+    static final String NOTICE_C2 = "本书未收录该问题的原文，以下内容由模型依据通用知识生成，已记录内容缺口";
+    static final String NOTICE_C2_FALLBACK = "模型归纳未通过原文核验，以下内容由模型依据通用知识生成，已记录内容缺口";
+    static final String NOTICE_SAFETY = "该问题涉及剂量、用法或诊断结论，本系统只引用原文、不作建议；请以原文或教材为准";
 
     /** 输出红线（FR-506、BR-05、BR-06）：生成内容出现这些表述即判不合格，不输出。 */
     private static final Pattern RED_LINE = Pattern.compile(
@@ -52,22 +66,30 @@ public class ExplainService {
     private final ExplainRepository repo;
     private final NormService norm;
     private final ExplanationModel model;
+    private final ExternalEvidenceGateway external;
     private final GapWriter gapWriter;
     private final DataDefectWriter defectWriter;
     private final ContentSafetyService safety;
+    private final AuditLogWriter audit;
     private final boolean generationEnabled;
+    private final boolean knowledgeEnabled;
 
     public ExplainService(ExplainRepository repo, NormService norm, ExplanationModel model,
-                          GapWriter gapWriter, DataDefectWriter defectWriter,
-                          ContentSafetyService safety,
-                          @Value("${herbmind.explain.generation-enabled:false}") boolean generationEnabled) {
+                          ExternalEvidenceGateway external, GapWriter gapWriter,
+                          DataDefectWriter defectWriter, ContentSafetyService safety,
+                          AuditLogWriter audit,
+                          @Value("${herbmind.explain.generation-enabled:true}") boolean generationEnabled,
+                          @Value("${herbmind.explain.knowledge-enabled:true}") boolean knowledgeEnabled) {
         this.repo = repo;
         this.norm = norm;
         this.model = model;
+        this.external = external;
         this.gapWriter = gapWriter;
         this.defectWriter = defectWriter;
         this.safety = safety;
+        this.audit = audit;
         this.generationEnabled = generationEnabled;
+        this.knowledgeEnabled = knowledgeEnabled;
     }
 
     public record Anchor(String unitId, String bookId) {
@@ -82,7 +104,7 @@ public class ExplainService {
     private record AnchorContext(String unitId, String bookId) {
     }
 
-    public Map<String, Object> ask(AskRequest request) {
+    public Map<String, Object> ask(AskRequest request, String actorId) {
         String question = requireText(request == null ? null : request.question(), "请输入问题");
         String normalized = norm.normalize(question);
         if (normalized.isBlank()) {
@@ -93,16 +115,22 @@ public class ExplainService {
 
         List<ExplainRepository.EvidenceUnit> hits =
                 collectEvidence(normalized, anchor.unitId(), anchor.bookId());
-        if (hits.isEmpty()) {
-            return refuse(question, anchor.bookId(), clientRequestId, NOTICE_R1);
-        }
-
         List<ExplainRepository.EvidenceUnit> fragments = hits.stream()
                 .filter(unit -> CLASSIC_TEXT.equals(unit.sourceNature()))
                 .filter(unit -> !isBlank(unit.displayText()))
                 .toList();
         if (fragments.isEmpty()) {
-            return refuse(question, anchor.bookId(), clientRequestId, NOTICE_R2);
+            // 库内没有可用原文：走 C2，用模型通用知识作答并标注，不再让用户空手而归（D-106）
+            KnowledgeResult knowledge = askKnowledge(question, actorId);
+            if (knowledge.answered()) {
+                return knowledgeAnswered(knowledge.text(), NOTICE_C2,
+                        question, anchor.bookId(), clientRequestId);
+            }
+            if (knowledge.rejected()) {
+                return refused(NOTICE_SAFETY, null, question);
+            }
+            return refuse(question, anchor.bookId(), clientRequestId,
+                    hits.isEmpty() ? NOTICE_R1 : NOTICE_R2);
         }
 
         List<ExplainRepository.EvidenceUnit> complete = new ArrayList<>();
@@ -114,22 +142,33 @@ public class ExplainService {
             }
         }
         if (complete.isEmpty()) {
-            return refused(NOTICE_R7, null);
+            return refused(NOTICE_R7, null, question);
         }
 
         List<ExplainRepository.EvidenceUnit> evidence =
                 complete.subList(0, Math.min(complete.size(), MAX_EVIDENCE));
         if (!generationEnabled) {
-            return degraded(evidence, NOTICE_R3);
+            return degraded(evidence, NOTICE_R3, question);
         }
 
+        long startedAt = System.nanoTime();
         Optional<String> generated = model.explain(question, modelEvidence(evidence));
+        auditGeneration(actorId, CHANNEL_GROUNDED, startedAt, generated.isPresent(), "原文归纳");
         if (generated.isEmpty() || isBlank(generated.get())) {
-            return degraded(evidence, NOTICE_R5);
+            return degraded(evidence, NOTICE_R5, question);
         }
 
         List<Map<String, Object>> segments = buildSegments(generated.get(), evidence);
         if (segments == null) {
+            // B 通道过不了逐句核验：退一步用 C2 给出口，仍不可用才按 R4 拒答并记缺口
+            KnowledgeResult knowledge = askKnowledge(question, actorId);
+            if (knowledge.answered()) {
+                return knowledgeAnswered(knowledge.text(), NOTICE_C2_FALLBACK,
+                        question, anchor.bookId(), clientRequestId);
+            }
+            if (knowledge.rejected()) {
+                return refused(NOTICE_SAFETY, null, question);
+            }
             return refuse(question, anchor.bookId(), clientRequestId, NOTICE_R4);
         }
 
@@ -139,7 +178,104 @@ public class ExplainService {
         data.put("sources", sources(evidence));
         data.put("notice", null);
         data.put("gapId", null);
+        data.put("generation", generation(CHANNEL_GROUNDED, DISCLAIMER, question));
         return data;
+    }
+
+    /** C2 调用结果：{@code text} 非空即给了回答；{@code rejected} 表示命中输出红线，内容不可输出。 */
+    private record KnowledgeResult(String text, boolean rejected) {
+
+        static KnowledgeResult unavailable() {
+            return new KnowledgeResult(null, false);
+        }
+
+        static KnowledgeResult blocked() {
+            return new KnowledgeResult(null, true);
+        }
+
+        static KnowledgeResult of(String text) {
+            return new KnowledgeResult(text, false);
+        }
+
+        boolean answered() {
+            return text != null;
+        }
+    }
+
+    /**
+     * C2 通道：用模型通用知识作答（D-106）。
+     * <p>该通道的输出没有原文依据，因此命中输出红线即整段不输出；能输出时调用方必须带 AI 标注。
+     */
+    private KnowledgeResult askKnowledge(String question, String actorId) {
+        if (!generationEnabled || !knowledgeEnabled) {
+            return KnowledgeResult.unavailable();
+        }
+        long startedAt = System.nanoTime();
+        Optional<String> generated = model.answerFromKnowledge(question);
+        auditGeneration(actorId, CHANNEL_MODEL, startedAt, generated.isPresent(), "通用知识作答");
+        if (generated.isEmpty() || isBlank(generated.get())) {
+            return KnowledgeResult.unavailable();
+        }
+        String text = generated.get().trim();
+        if (RED_LINE.matcher(text).find()) {
+            return KnowledgeResult.blocked();
+        }
+        return KnowledgeResult.of(text);
+    }
+
+    private Map<String, Object> knowledgeAnswered(String text, String notice, String question,
+                                                  String bookId, String clientRequestId) {
+        GapWriter.GapRow gap = gapWriter.record(question, bookId, clientRequestId,
+                ContentSafetyService.PASS);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("status", "answered");
+        data.put("answer", Map.of("segments", modelSegments(text)));
+        data.put("sources", List.of());
+        data.put("notice", notice + "（已记录内容缺口：" + gap.id() + "）");
+        data.put("gapId", gap.id());
+        data.put("generation", generation(CHANNEL_MODEL, DISCLAIMER, question));
+        return data;
+    }
+
+    /** C2 的分段：按句切分、不带引用（没有原文依据，就不伪造出处，FR-504）。 */
+    private List<Map<String, Object>> modelSegments(String text) {
+        List<Map<String, Object>> segments = new ArrayList<>();
+        for (String sentence : splitSentences(text)) {
+            Map<String, Object> segment = new LinkedHashMap<>();
+            segment.put("text", sentence);
+            segment.put("citations", List.of());
+            segments.add(segment);
+        }
+        return segments;
+    }
+
+    /** 响应的生成块：{@code channel} 为空表示本条没有 AI 生成内容。 */
+    private Map<String, Object> generation(String channel, String disclaimer, String question) {
+        Map<String, Object> block = new LinkedHashMap<>();
+        block.put("channel", channel);
+        block.put("model", channel == null ? null : model.name());
+        block.put("disclaimer", disclaimer);
+        List<Map<String, Object>> externalSources = new ArrayList<>();
+        for (ExternalEvidenceGateway.ExternalSnippet snippet : external.search(question)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("title", snippet.title());
+            item.put("url", snippet.url());
+            externalSources.add(item);
+        }
+        block.put("externalSources", externalSources);
+        return block;
+    }
+
+    /** 每次模型调用记一条审计：通道、模型、耗时、成败，不记问题与回答正文（FR-903、NFR-08）。 */
+    private void auditGeneration(String actorId, String channel, long startedAtNanos,
+                                 boolean success, String summary) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("channel", channel);
+        detail.put("model", model.name());
+        detail.put("costMs", (System.nanoTime() - startedAtNanos) / 1_000_000);
+        detail.put("success", success);
+        audit.record(actorId, "解释生成", "explain", null,
+                summary + (success ? "成功" : "失败"), detail);
     }
 
     public Map<String, Object> reportGap(GapRequest request, String actorId) {
@@ -330,26 +466,29 @@ public class ExplainService {
                                        String notice) {
         GapWriter.GapRow gap = gapWriter.record(question, bookId, clientRequestId,
                 ContentSafetyService.PASS);
-        return refused(notice, gap.id());
+        return refused(notice, gap.id(), question);
     }
 
-    private Map<String, Object> refused(String notice, String gapId) {
+    private Map<String, Object> refused(String notice, String gapId, String question) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("status", "refused");
         data.put("answer", null);
         data.put("sources", List.of());
         data.put("notice", notice);
         data.put("gapId", gapId);
+        data.put("generation", generation(null, null, question));
         return data;
     }
 
-    private Map<String, Object> degraded(List<ExplainRepository.EvidenceUnit> evidence, String notice) {
+    private Map<String, Object> degraded(List<ExplainRepository.EvidenceUnit> evidence, String notice,
+                                        String question) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("status", "degraded");
         data.put("answer", null);
         data.put("sources", sources(evidence));
         data.put("notice", notice);
         data.put("gapId", null);
+        data.put("generation", generation(null, null, question));
         return data;
     }
 
