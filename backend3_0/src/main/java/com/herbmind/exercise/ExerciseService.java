@@ -142,13 +142,13 @@ public class ExerciseService {
 
         boolean correct = question.answerKey().equals(optionId);
         List<ExerciseRepository.QuestionUnitRow> units = repo.findQuestionUnits(questionId);
-        if (units.isEmpty()) {
-            throw new BizException(ErrorCode.INTERNAL_ERROR, "题目缺少依据单元");
-        }
-        ExerciseRepository.QuestionUnitRow firstUnit = units.get(0);
+        // 导入题没有逐字引文，也就没有依据单元（FR-824）：复习对象退到题目本身，
+        // 依据回显为空，不把"缺依据"当成故障（否则导入题一判分就 500）。
+        String reviewType = units.isEmpty() ? "question" : "content_unit";
+        String reviewObjectId = units.isEmpty() ? questionId : units.get(0).unitId();
 
         LearningRecordWriter.ReviewChange review = writer.record(userId, questionId, optionId,
-                correct, "content_unit", firstUnit.unitId());
+                correct, reviewType, reviewObjectId);
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("questionId", questionId);
@@ -157,7 +157,8 @@ public class ExerciseService {
         data.put("correctOptionId", question.answerKey());
         data.put("correctText", optionText(options, question.answerKey()));
         data.put("evidence", evidence(units));
-        data.put("review", reviewNode(review, firstUnit.unitId()));
+        data.put("bookName", question.bookName());
+        data.put("review", reviewNode(review, reviewType, reviewObjectId));
         return data;
     }
 
@@ -191,6 +192,12 @@ public class ExerciseService {
                     item.put("question", repo.findLatestQuestionForUnit(row.objectId())
                             .map(this::questionNodeWithoutAnswer)
                             .orElse(null));
+                });
+            } else if ("question".equals(row.objectType())) {
+                // 导入题直接以题目为复习对象（FR-824）：只回显题目与书目，没有依据原文
+                repo.findQuestion(row.objectId()).ifPresent(question -> {
+                    item.put("bookName", question.bookName());
+                    item.put("question", questionNodeWithoutAnswer(question));
                 });
             }
             list.add(item);
@@ -491,7 +498,7 @@ public class ExerciseService {
                                         String fingerprint, List<String> unitIds) {
         String id = UUID.randomUUID().toString();
         repo.insertQuestion(id, type, stem, writeJson(built.options()), built.correctId(),
-                fingerprint);
+                fingerprint, null);
         for (int i = 0; i < unitIds.size(); i++) {
             repo.insertQuestionUnit(id, unitIds.get(i), i + 1);
         }
@@ -533,13 +540,13 @@ public class ExerciseService {
     }
 
     private Map<String, Object> reviewNode(LearningRecordWriter.ReviewChange change,
-                                           String unitId) {
+                                           String objectType, String objectId) {
         if (!change.hasItem()) {
             return null;
         }
         Map<String, Object> node = new LinkedHashMap<>();
-        node.put("objectType", "content_unit");
-        node.put("objectId", unitId);
+        node.put("objectType", objectType);
+        node.put("objectId", objectId);
         node.put("intervalIndex", change.intervalIndex());
         node.put("intervalDays", change.intervalDays());
         node.put("dueAt", change.dueAt());

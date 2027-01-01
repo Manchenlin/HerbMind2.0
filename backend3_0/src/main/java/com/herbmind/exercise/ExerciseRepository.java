@@ -27,6 +27,12 @@ import java.util.Optional;
 @Repository
 public class ExerciseRepository {
 
+    /** 题目行的统一投影：书目经 question.book_id 直连（导入题）或经 question_unit 反查（生成题）。 */
+    private static final String QUESTION_SELECT =
+            "SELECT q.id, q.type, q.stem, q.options::text AS options, q.answer_key,"
+                    + " q.invalidated_at, q.book_id, b.name AS book_name"
+                    + " FROM question q LEFT JOIN book b ON b.id = q.book_id";
+
     private static final String ARCHIVED = "已入库";
     private static final String CHAPTER_CTE =
             "WITH RECURSIVE sub AS (SELECT id FROM chapter WHERE id = ?"
@@ -90,7 +96,7 @@ public class ExerciseRepository {
     }
 
     public record QuestionRow(String id, String type, String stem, String options, String answerKey,
-                              OffsetDateTime invalidatedAt) {
+                              OffsetDateTime invalidatedAt, String bookId, String bookName) {
     }
 
     public record QuestionUnitRow(String unitId, String displayText, String bookName,
@@ -280,14 +286,12 @@ public class ExerciseRepository {
     }
 
     public Optional<QuestionRow> findQuestionByFingerprint(String fingerprint) {
-        return jdbc.query("SELECT id, type, stem, options::text AS options, answer_key,"
-                        + " invalidated_at FROM question WHERE fingerprint = ?",
+        return jdbc.query(QUESTION_SELECT + " WHERE q.fingerprint = ?",
                 ExerciseRepository::mapQuestion, fingerprint).stream().findFirst();
     }
 
     public Optional<QuestionRow> findQuestion(String id) {
-        return jdbc.query("SELECT id, type, stem, options::text AS options, answer_key,"
-                        + " invalidated_at FROM question WHERE id = ?",
+        return jdbc.query(QUESTION_SELECT + " WHERE q.id = ?",
                 ExerciseRepository::mapQuestion, id).stream().findFirst();
     }
 
@@ -302,10 +306,10 @@ public class ExerciseRepository {
     }
 
     public void insertQuestion(String id, String type, String stem, String optionsJson,
-                               String answerKey, String fingerprint) {
+                               String answerKey, String fingerprint, String bookId) {
         jdbc.update("INSERT INTO question (id, type, stem, options, answer_key, answer_unique,"
-                        + " fingerprint) VALUES (?, ?, ?, ?::jsonb, ?, true, ?)",
-                id, type, stem, optionsJson, answerKey, fingerprint);
+                        + " fingerprint, book_id) VALUES (?, ?, ?, ?::jsonb, ?, true, ?, ?)",
+                id, type, stem, optionsJson, answerKey, fingerprint, bookId);
     }
 
     public void insertQuestionUnit(String questionId, String unitId, int ord) {
@@ -328,9 +332,8 @@ public class ExerciseRepository {
 
     /** 某个依据单元最近生成的有效题目，用于复习列表回题。 */
     public Optional<QuestionRow> findLatestQuestionForUnit(String unitId) {
-        return jdbc.query("SELECT q.id, q.type, q.stem, q.options::text AS options,"
-                        + " q.answer_key, q.invalidated_at"
-                        + " FROM question q JOIN question_unit qu ON qu.question_id = q.id"
+        return jdbc.query(QUESTION_SELECT
+                        + " JOIN question_unit qu ON qu.question_id = q.id"
                         + " WHERE qu.unit_id = ? AND q.invalidated_at IS NULL"
                         + " ORDER BY q.created_at DESC, q.id DESC LIMIT 1",
                 ExerciseRepository::mapQuestion, unitId).stream().findFirst();
@@ -435,7 +438,8 @@ public class ExerciseRepository {
     private static QuestionRow mapQuestion(ResultSet rs, int rowNum) throws SQLException {
         return new QuestionRow(rs.getString("id"), rs.getString("type"), rs.getString("stem"),
                 rs.getString("options"), rs.getString("answer_key"),
-                rs.getObject("invalidated_at", OffsetDateTime.class));
+                rs.getObject("invalidated_at", OffsetDateTime.class),
+                rs.getString("book_id"), rs.getString("book_name"));
     }
 
     private static QuestionUnitRow mapQuestionUnit(ResultSet rs, int rowNum) throws SQLException {
